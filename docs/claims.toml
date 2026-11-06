@@ -17,3 +17,23 @@ test = "overflow_is_a_breach_not_a_wrap"
 id = "first-limit-reported"
 text = "The first limit that stops a run is the one reported."
 test = "first_breach_wins"
+
+[[claim]]
+id = "parsers-agree-with-engines"
+text = "The ECMAScript and Python parsers agree with Node RegExp and Python re on accept/reject for over 100,000 corpus patterns; the only differences are deliberately unsupported constructs, rejected with RX-U codes."
+test = "parser_agrees_with_real_engines"
+
+[[claim]]
+id = "deep-nesting-bounded"
+text = "100,000 nested groups are rejected with RX-L006 without a stack overflow."
+test = "deep_nesting_is_a_limit_error_not_a_stack_overflow"
+
+[[claim]]
+id = "matrix-matches-docs"
+text = "The support-matrix data in the program has the same status cells, in the same order, as docs/13."
+test = "rows_match_documentation_status_cells"
+
+[[claim]]
+id = "unsupported-constructs-have-codes"
+text = "Backreferences, atomic groups, possessive quantifiers and conditionals are rejected with their own error codes."
+test = "every_rejection_sample_yields_its_code"

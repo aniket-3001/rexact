@@ -3,4 +3,14 @@
 //! Design note: depends on no other project crate. Failure modes are expressed
 //! only through [`error::ErrorCode`], one variant per catalogue entry.
 
+pub mod ast;
+pub mod dialect;
 pub mod error;
+pub mod flags;
+pub mod locate;
+pub mod matrix;
+pub mod parser;
+
+pub use dialect::Dialect;
+pub use flags::Flags;
+pub use parser::{ParseLimits, Pattern};
