@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rexact-syntax", "crates/rexact-core", "crates/rexact-check", "crates/rexact-analysis", "crates/rexact-cli", "crates/rexact-unicode"]
+members = ["crates/rexact-syntax", "crates/rexact-core", "crates/rexact-check", "crates/rexact-analysis", "crates/rexact-cli", "crates/rexact-unicode", "crates/rexact-engines"]
 
 [workspace.package]
 version = "0.1.0"

@@ -167,3 +167,38 @@ test = "dialects_report_the_documented_divergences"
 id = "trace-failure-position"
 text = "Trace reports the character at which matching became impossible."
 test = "ac15_trace_reports_failure_at_the_fourth_character"
+
+[[claim]]
+id = "simulator-agrees-with-engines"
+text = "The step-counting backtracking simulator returns the same match results as Node, Python, Go, Rust and PCRE2 on over 2.5 million (pattern, string) comparisons."
+test = "simulator_matches_agree_with_real_engines"
+
+[[claim]]
+id = "redos-classification"
+text = "Exponential, polynomial (degrees 2 to 4) and linear classifications match hand-derived classes, including the highlighted vulnerable sub-expression."
+test = "classification_corpus"
+
+[[claim]]
+id = "redos-no-false-positives"
+text = "Safe patterns, including ones that look dangerous but are deterministic, are classified LINEAR."
+test = "safe_patterns_are_linear_no_false_positives"
+
+[[claim]]
+id = "attack-grows-exponentially"
+text = "The synthesised attack input makes the simulated work grow exponentially for an exponential pattern."
+test = "attack_inputs_make_the_simulator_grow_as_predicted"
+
+[[claim]]
+id = "repairs-proven-and-better"
+text = "Every offered repair is proven equivalent in the analysed mode, re-classified in a strictly better class, and confirmed on short strings by Node and Python."
+test = "every_repair_is_proven_strictly_better_and_engine_checked"
+
+[[claim]]
+id = "verify-measures-real-engines"
+text = "redos --verify runs the attack in the installed engines and reports measured growth, listing engines it could not run."
+test = "ac21_verify_measures_real_engines_and_lists_skipped_ones"
+
+[[claim]]
+id = "engines-killed-on-timeout"
+text = "Reference engines run as child processes and are killed at the timeout; pattern text is passed as data, never executed."
+test = "hostile_input_cannot_run_past_the_timeout"

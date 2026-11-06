@@ -14,6 +14,7 @@ use crate::alphabet::Alphabet;
 use crate::casefold::{CaseFold, CaseModel};
 use crate::charset::CharSet;
 use crate::limits::Budget;
+use crate::resolved::{RKind, RNode};
 use crate::term::{AssertKind, TermId, TermStore};
 use rexact_syntax::ast::{
     Assertion, Class, ClassExpr, ClassItem, Node, NodeKind, PropKind, PropertyRef, SetOp, Shorthand,
@@ -571,5 +572,135 @@ impl Lower<'_> {
             }
         }
         Ok((self.store.concat_all(&parts), total))
+    }
+}
+
+// ------------------------------------------------------------------ resolve
+
+/// Convert a term made only of classes, concatenation and union back to a tree
+/// (leaf lowering can produce a two-class concatenation for astral characters
+/// in UTF-16 mode).
+fn term_to_rnode(store: &TermStore, t: TermId, span: (usize, usize)) -> Option<RNode> {
+    use crate::term::TermKind;
+    Some(RNode {
+        kind: match store.kind(t) {
+            TermKind::Class(s) => RKind::Set(s.clone()),
+            TermKind::Epsilon => RKind::Empty,
+            TermKind::Concat(a, b) => RKind::Cat(vec![
+                term_to_rnode(store, *a, span)?,
+                term_to_rnode(store, *b, span)?,
+            ]),
+            _ => return None,
+        },
+        span,
+    })
+}
+
+impl Lower<'_> {
+    /// Resolve a pattern to an [`RNode`] tree for backtracking analysis.
+    pub fn resolve_pattern(&mut self, p: &Pattern) -> Result<RNode, RexactError> {
+        self.resolve(&p.ast, p.flags)
+    }
+
+    fn resolve(&mut self, n: &Node, f: Flags) -> Result<RNode, RexactError> {
+        let span = (n.span.start, n.span.end);
+        let kind = match &n.kind {
+            NodeKind::Empty => RKind::Empty,
+            NodeKind::Literal(_) | NodeKind::Any | NodeKind::Class(_) | NodeKind::ClassSet(_) => {
+                let (t, _) = self.lower(n, f)?;
+                return term_to_rnode(self.store, t, span).ok_or_else(|| {
+                    self.fail(ErrorCode::X001, n, "leaf did not lower to a character set")
+                });
+            }
+            NodeKind::Concat(v) => RKind::Cat(
+                v.iter()
+                    .map(|x| self.resolve(x, f))
+                    .collect::<Result<_, _>>()?,
+            ),
+            NodeKind::Alt(v) => RKind::Alt(
+                v.iter()
+                    .map(|x| self.resolve(x, f))
+                    .collect::<Result<_, _>>()?,
+            ),
+            NodeKind::Group { node, .. } => return self.resolve(node, f),
+            NodeKind::FlagGroup { delta, node } => {
+                return self.resolve(node, f.union(delta.on).minus(delta.off))
+            }
+            NodeKind::Repeat {
+                node,
+                min,
+                max,
+                greedy,
+            } => {
+                let (_, cost) = self.lower(n, f)?; // enforces the repetition limit
+                let _ = cost;
+                RKind::Repeat {
+                    node: Box::new(self.resolve(node, f)?),
+                    min: *min,
+                    max: *max,
+                    greedy: *greedy,
+                }
+            }
+            NodeKind::Assert(a)
+                if matches!(a, Assertion::TextEndOptionalNewline)
+                    || (matches!(a, Assertion::LineEnd)
+                        && !f.m
+                        && matches!(self.dialect, Dialect::Python | Dialect::Pcre2)) =>
+            {
+                // `$` / `\Z` that may precede one final newline: a lookahead for an optional
+                // newline followed by the end of the text, so the simulator can run it on the remainder.
+                let (end, _) = self.assertion(Assertion::TextEnd, n, f)?;
+                let nl = self.store.class(&CharSet::single(10));
+                let opt_nl = RNode {
+                    kind: RKind::Repeat {
+                        node: Box::new(RNode {
+                            kind: RKind::Set(CharSet::single(10)),
+                            span,
+                        }),
+                        min: 0,
+                        max: Some(1),
+                        greedy: true,
+                    },
+                    span,
+                };
+                let _ = nl;
+                RKind::LookAhead {
+                    neg: false,
+                    node: Box::new(RNode {
+                        kind: RKind::Cat(vec![
+                            opt_nl,
+                            RNode {
+                                kind: RKind::Assert(end),
+                                span,
+                            },
+                        ]),
+                        span,
+                    }),
+                }
+            }
+            NodeKind::Assert(_) => {
+                let (t, _) = self.lower(n, f)?;
+                RKind::Assert(t)
+            }
+            NodeKind::Look {
+                ahead,
+                negate,
+                node,
+            } => {
+                let body = Box::new(self.resolve(node, f)?);
+                if *ahead {
+                    RKind::LookAhead {
+                        neg: *negate,
+                        node: body,
+                    }
+                } else {
+                    RKind::LookBehind {
+                        neg: *negate,
+                        node: body,
+                    }
+                }
+            }
+        };
+        Ok(RNode { kind, span })
     }
 }

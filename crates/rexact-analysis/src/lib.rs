@@ -11,7 +11,10 @@ pub mod display;
 pub mod explain;
 pub mod lint;
 pub mod print;
+pub mod redos;
+pub mod repair;
 pub mod setexpr;
+pub mod sim;
 pub mod synth;
 pub mod witness;
 

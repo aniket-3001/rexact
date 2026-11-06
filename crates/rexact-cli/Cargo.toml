@@ -17,6 +17,7 @@ rexact-syntax = { path = "../rexact-syntax" }
 rexact-core = { path = "../rexact-core" }
 rexact-analysis = { path = "../rexact-analysis" }
 rexact-check = { path = "../rexact-check" }
+rexact-engines = { path = "../rexact-engines" }
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
 

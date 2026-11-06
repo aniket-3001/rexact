@@ -7,6 +7,8 @@ use crate::cli::Common;
 use rexact_analysis::dialects::{dialects, Basis};
 use rexact_analysis::explain::{explain, export, trace, Export};
 use rexact_analysis::lint::{lint, RULES};
+use rexact_analysis::redos::{analyze, fit_times, predict, Attack, Class};
+use rexact_analysis::repair::repair;
 use rexact_analysis::synth::{diff, simplify};
 use rexact_analysis::{prepare, Options, Source, Witness};
 use rexact_core::Language;
@@ -348,6 +350,381 @@ pub fn run_lint(p: &Pattern, c: &Common) -> Res {
     Ok(Done {
         exit: if findings.is_empty() { 0 } else { 1 },
         text: t,
+        json: js,
+    })
+}
+
+// ------------------------------------------------------------------- redos
+
+/// Options of the `redos` command.
+pub struct RedosArgs {
+    pub engine: Option<String>,
+    pub verify: bool,
+    pub budget_length: Option<usize>,
+    pub budget_steps: Option<u64>,
+    pub verify_timeout: u64,
+}
+
+const BACKTRACKING: [(&str, Dialect); 3] = [
+    ("backtracking-ecma", Dialect::Ecma),
+    ("backtracking-python", Dialect::Python),
+    ("backtracking-pcre2", Dialect::Pcre2),
+];
+const LINEAR_ENGINES: [&str; 3] = ["go", "rust", "re2"];
+
+fn commas(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn sym_text(v: &[u32], alphabet: rexact_core::Alphabet) -> String {
+    Witness::new(v.to_vec(), alphabet).escaped()
+}
+
+/// Smallest repetition count whose input exceeds the step budget, searched up to the length budget.
+fn budget_threshold(
+    p: &Pattern,
+    attack: &Attack,
+    max_len: usize,
+    budget: u64,
+    opt: &Options,
+) -> Option<(usize, usize)> {
+    let unit = attack.pump.len().max(1);
+    let max_n = max_len.saturating_sub(attack.prefix.len() + attack.suffix.len()) / unit;
+    let exceeds = |n: usize| {
+        predict(p, attack, n, opt, budget)
+            .map(|(_, capped)| capped)
+            .unwrap_or(false)
+    };
+    if !exceeds(max_n) {
+        return None;
+    }
+    let (mut lo, mut hi) = (0usize, max_n);
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2;
+        if exceeds(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    Some((hi, attack.prefix.len() + hi * unit + attack.suffix.len()))
+}
+
+/// `rexact redos A`
+pub fn run_redos(text: &str, pat: &Pattern, args: &RedosArgs, c: &Common, opt: &Options) -> Res {
+    let wanted = |m: &str| args.engine.as_deref().map_or(true, |e| e == m);
+    if let Some(e) = args.engine.as_deref() {
+        let known = BACKTRACKING.iter().map(|b| b.0).chain(LINEAR_ENGINES);
+        if !known.clone().any(|k| k == e) {
+            let mut err = RexactError::new(ErrorCode::C003);
+            err.detail = Some(format!(
+                "unknown engine model '{e}'; valid: {}",
+                known.collect::<Vec<_>>().join(", ")
+            ));
+            return Err(err.into());
+        }
+    }
+    // Analyse the pattern text under each backtracking model's own dialect.
+    let mut rows: Vec<(
+        String,
+        Dialect,
+        Pattern,
+        rexact_analysis::redos::RedosReport,
+    )> = Vec::new();
+    for (model, dialect) in BACKTRACKING {
+        if !wanted(model) {
+            continue;
+        }
+        let parsed = if dialect == pat.dialect {
+            Some(pat.clone())
+        } else {
+            let letters: String = c
+                .flags
+                .chars()
+                .filter(|l| Flags::from_letters(dialect, &l.to_string()).is_ok())
+                .collect();
+            Flags::from_letters(dialect, &letters)
+                .ok()
+                .and_then(|(f, _)| Pattern::parse(text, dialect, f).ok())
+        };
+        if let Some(p) = parsed {
+            let r = analyze(&p, opt)?;
+            rows.push((model.to_string(), dialect, p, r));
+        }
+    }
+    let immune: Vec<&str> = LINEAR_ENGINES
+        .iter()
+        .copied()
+        .filter(|m| wanted(m))
+        .collect();
+    if rows.is_empty() && immune.is_empty() {
+        let mut err = RexactError::new(ErrorCode::C003);
+        err.detail =
+            Some("the pattern does not parse under any selected backtracking engine model".into());
+        return Err(err.into());
+    }
+
+    // Group models with the same class.
+    let mut groups: Vec<(Class, Vec<usize>)> = Vec::new();
+    for (i, (_, _, _, r)) in rows.iter().enumerate() {
+        match groups.iter_mut().find(|(c2, _)| *c2 == r.class) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((r.class.clone(), vec![i])),
+        }
+    }
+    groups.sort_by_key(|(c2, _)| std::cmp::Reverse(c2.rank()));
+
+    let mut out = String::new();
+    let mut js_groups = Vec::new();
+    let mut worst = Class::Linear;
+    for (class, idx) in &groups {
+        let names: Vec<&str> = idx.iter().map(|&i| rows[i].0.as_str()).collect();
+        out.push_str(&format!("{} ({})\n", class.label(), names.join(", ")));
+        if let Class::Unknown(why) = class {
+            out.push_str(&format!("  reason: {why}\n"));
+        }
+        if class.rank() > worst.rank() {
+            worst = class.clone();
+        }
+        let (_, _, p0, r0) = &rows[idx[0]];
+        let chars: Vec<char> = p0.source.chars().collect();
+        if let Some((a, b)) = r0.span {
+            let part: String = chars
+                .get(a..b.min(chars.len()))
+                .unwrap_or(&[])
+                .iter()
+                .collect();
+            out.push_str(&format!(
+                "  vulnerable part: {part}   columns {}\u{2013}{}\n",
+                a + 1,
+                b
+            ));
+        }
+        if let Some(at) = &r0.attack {
+            out.push_str(&format!(
+                "  attack: prefix {} + pump {} \u{d7} n + suffix {}\n",
+                sym_text(&at.prefix, r0.alphabet),
+                sym_text(&at.pump, r0.alphabet),
+                sym_text(&at.suffix, r0.alphabet)
+            ));
+            let pts: Vec<String> = r0
+                .samples
+                .iter()
+                .map(|(n, s)| format!("n={n} \u{2192} {}", commas(*s)))
+                .collect();
+            out.push_str(&format!(
+                "  predicted steps (predicted, naive backtracker): {}\n",
+                pts.join("   ")
+            ));
+        }
+        for n in &r0.notes {
+            out.push_str(&format!("  note: {n}\n"));
+        }
+        js_groups.push(json!({
+            "models": names, "class": class.label(), "reason": if let Class::Unknown(w) = class { Some(w.clone()) } else { None },
+            "span": r0.span, "predicted": true,
+            "attack": r0.attack.as_ref().map(|a| json!({"prefix": a.prefix, "pump": a.pump, "suffix": a.suffix})),
+            "samples": r0.samples.iter().map(|(n, s)| json!({"n": n, "steps": s})).collect::<Vec<_>>(),
+        }));
+    }
+    if !immune.is_empty() {
+        out.push_str(&format!("  linear engines ({}): immune (matching time is guaranteed linear in the input length)\n", immune.join(", ")));
+    }
+
+    // Real-engine verification.
+    let mut js_verify = Vec::new();
+    if args.verify {
+        let installed = rexact_engines::detect();
+        let mut seen_engines = Vec::new();
+        for (engine, version) in &installed {
+            let (model, dialect) = match engine {
+                rexact_engines::Engine::Node => ("backtracking-ecma", Dialect::Ecma),
+                rexact_engines::Engine::Python => ("backtracking-python", Dialect::Python),
+            };
+            if !wanted(model) {
+                continue;
+            }
+            seen_engines.push(model);
+            let Some((_, _, p, r)) = rows.iter().find(|(m, _, _, _)| m == model) else {
+                continue;
+            };
+            let Some(attack) = &r.attack else {
+                out.push_str(&format!(
+                    "  measured ({} {version}): no attack to run for class {}\n",
+                    engine.name(),
+                    r.class.label()
+                ));
+                continue;
+            };
+            let letters = if dialect == Dialect::Ecma {
+                format!(
+                    "{}{}",
+                    if p.flags.i { "i" } else { "" },
+                    if p.flags.u { "u" } else { "" }
+                )
+            } else {
+                format!(
+                    "{}{}",
+                    if p.flags.i { "i" } else { "" },
+                    if p.flags.a { "a" } else { "" }
+                )
+            };
+            let timeout = std::time::Duration::from_millis(args.verify_timeout);
+            let exp = matches!(r.class, Class::Exponential);
+            let ladder: Vec<usize> = if exp {
+                (6..=60).step_by(2).collect()
+            } else {
+                (0..40).map(|k| (30.0 * 1.5f64.powi(k)) as usize).collect()
+            };
+            let mut pts: Vec<(usize, u64)> = Vec::new();
+            let mut timed_out = false;
+            for n in ladder {
+                let input = attack.input(n);
+                match rexact_engines::time_match(
+                    *engine,
+                    &p.source,
+                    &letters,
+                    &input,
+                    opt.mode == rexact_core::Mode::Search,
+                    timeout,
+                ) {
+                    Ok(rexact_engines::Timing::Done { seconds, .. }) => {
+                        pts.push((n, (seconds * 1e6) as u64));
+                        if seconds > args.verify_timeout as f64 / 4000.0 && !exp {
+                            break;
+                        }
+                        if seconds > args.verify_timeout as f64 / 1000.0 / 2.0 {
+                            break;
+                        }
+                    }
+                    Ok(rexact_engines::Timing::TimedOut) => {
+                        timed_out = true;
+                        pts.push((n, args.verify_timeout * 1000));
+                        break;
+                    }
+                    Err(e) => {
+                        out.push_str(&format!(
+                            "  measured ({} {version}): engine error: {e}\n",
+                            engine.name()
+                        ));
+                        break;
+                    }
+                }
+            }
+            let fit = if exp && timed_out {
+                Class::Exponential
+            } else {
+                fit_times(&pts, timed_out)
+            };
+            let desc: Vec<String> = pts
+                .iter()
+                .map(|(n, us)| {
+                    if timed_out && Some(&(*n, *us)) == pts.last() {
+                        format!("n={n} \u{2192} timeout {:.1} s", *us as f64 / 1e6)
+                    } else {
+                        format!("n={n} \u{2192} {:.3} s", *us as f64 / 1e6)
+                    }
+                })
+                .collect();
+            out.push_str(&format!(
+                "  measured ({} {version}): {}  => {}\n",
+                engine.name(),
+                desc.join("   "),
+                fit.label()
+            ));
+            js_verify.push(json!({"engine": engine.name(), "version": version, "measured": true, "model": model,
+                "points": pts.iter().map(|(n, us)| json!({"n": n, "microseconds": us})).collect::<Vec<_>>(), "timed_out": timed_out, "fitted_class": fit.label()}));
+        }
+        for (model, _) in BACKTRACKING {
+            if wanted(model) && !seen_engines.contains(&model) {
+                let why = if model == "backtracking-pcre2" {
+                    "no timing harness for PCRE2"
+                } else {
+                    "engine not installed"
+                };
+                out.push_str(&format!("  skipped: {model} ({why})\n"));
+                js_verify.push(json!({"model": model, "measured": false, "skipped": why}));
+            }
+        }
+    }
+
+    // Budget analysis.
+    let mut js_budget = Value::Null;
+    if let (Some(len), Some(steps)) = (args.budget_length, args.budget_steps) {
+        if let Some((_, _, p, r)) = rows.iter().find(|(_, _, _, r)| r.attack.is_some()) {
+            let a = r.attack.as_ref().unwrap_or_else(|| unreachable!());
+            match budget_threshold(p, a, len, steps, opt) {
+                Some((n, total)) => {
+                    out.push_str(&format!("  budget: the worst case EXCEEDS {} steps at {total} input characters (n={n}); inputs of {len} characters are not safe\n", commas(steps)));
+                    js_budget = json!({"fits": false, "threshold_length": total, "n": n, "predicted": true});
+                }
+                None => {
+                    out.push_str(&format!("  budget: the worst case fits within {} steps for inputs up to {len} characters (predicted)\n", commas(steps)));
+                    js_budget = json!({"fits": true, "predicted": true});
+                }
+            }
+        } else {
+            out.push_str(
+                "  budget: no attack input exists, so the worst case is the linear scan\n",
+            );
+            js_budget = json!({"fits": true, "predicted": true});
+        }
+    }
+
+    // Repair.
+    let mut js_repair = Value::Null;
+    if worst.rank() > 0 && !matches!(worst, Class::Unknown(_)) {
+        let rep = repair(pat, opt)?;
+        if rep.repairs.is_empty() {
+            out.push_str("  repair: none found\n");
+            for n in &rep.notes {
+                out.push_str(&format!("    {n}\n"));
+            }
+            if let Some(w) = &rep.wrapper {
+                out.push_str(&format!("    hardened-wrapper recommendation: {w}\n"));
+            }
+        }
+        for r in &rep.repairs {
+            out.push_str(&format!(
+                "  repair: {}     proven equivalent ({} pairs, {}); class {}{}\n",
+                r.text,
+                r.proof_pairs,
+                r.origin,
+                r.class.label(),
+                if r.changes_captures {
+                    "; changes capture groups"
+                } else {
+                    ""
+                }
+            ));
+        }
+        if !rep.repairs.is_empty() {
+            out.push_str("    equivalence is about which inputs match; reported match spans and captures may differ\n");
+        }
+        js_repair = json!({"repairs": rep.repairs.iter().map(|r| json!({"pattern": r.text, "class": r.class.label(), "origin": r.origin, "changes_captures": r.changes_captures, "proof_pairs": r.proof_pairs})).collect::<Vec<_>>(),
+            "notes": rep.notes, "wrapper": rep.wrapper});
+    }
+
+    let (verdict, exit) = match &worst {
+        Class::Linear => ("proven", 0),
+        Class::Unknown(_) => ("unknown", 2),
+        _ => ("refuted", 1),
+    };
+    let result = worst.label();
+    let mut js = base("redos", verdict, &result, c);
+    js["engine_models"] = json!(rows.iter().map(|r| r.0.clone()).collect::<Vec<_>>());
+    js["evidence"] = json!({"groups": js_groups, "linear_engines": immune, "verification": js_verify, "budget": js_budget, "repair": js_repair});
+    Ok(Done {
+        exit,
+        text: out,
         json: js,
     })
 }

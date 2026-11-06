@@ -137,6 +137,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::Diff { .. } => "diff",
         Command::Simplify { .. } => "simplify",
         Command::Lint { .. } => "lint",
+        Command::Redos { .. } => "redos",
         Command::Info => "info",
         Command::Selftest => "selftest",
     }
@@ -349,7 +350,10 @@ fn execute(cli: &Cli) -> Res {
     let c = &cli.common;
     let opt = options_with(
         c,
-        if matches!(cli.command, Command::Dialects { .. }) {
+        if matches!(
+            cli.command,
+            Command::Dialects { .. } | Command::Redos { .. }
+        ) {
             "search"
         } else {
             "full"
@@ -475,6 +479,25 @@ fn execute(cli: &Cli) -> Res {
             crate::more::run_simplify(&pattern_arg(a, c, Which::A)?, d, f, c, &opt)
         }
         Command::Lint { a } => crate::more::run_lint(&pattern_arg(a, c, Which::A)?, c),
+        Command::Redos {
+            a,
+            engine,
+            verify,
+            budget_length,
+            budget_steps,
+            verify_timeout,
+        } => {
+            let text = read_arg(a)?;
+            let pat = pattern_arg(a, c, Which::A)?;
+            let args = crate::more::RedosArgs {
+                engine: engine.clone(),
+                verify: *verify,
+                budget_length: *budget_length,
+                budget_steps: *budget_steps,
+                verify_timeout: *verify_timeout,
+            };
+            crate::more::run_redos(&text, &pat, &args, c, &opt)
+        }
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
     }
@@ -823,6 +846,7 @@ fn info(_c: &Common) -> Done {
         "diff",
         "simplify",
         "lint",
+        "redos",
         "equiv",
         "compare",
         "subset",

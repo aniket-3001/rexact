@@ -174,6 +174,28 @@ pub enum Command {
     /// Report dialect pitfalls that do not change the language.
     #[command(after_help = "Example:\n  rexact lint '[A-z]+1.5'")]
     Lint { a: String },
+    /// Classify catastrophic backtracking, synthesise an attack, propose a repair.
+    #[command(
+        after_help = "Examples:\n  rexact redos '(a+)+$' --verify\n  rexact redos '(x+x+)+y' --budget-length 4096 --budget-steps 1000000"
+    )]
+    Redos {
+        a: String,
+        /// Engine model: backtracking-ecma, backtracking-python, backtracking-pcre2, go, rust, re2.
+        #[arg(long)]
+        engine: Option<String>,
+        /// Run the attack in the real engines (isolated, with a timeout) and report measured times.
+        #[arg(long)]
+        verify: bool,
+        /// Maximum input length of interest (with --budget-steps).
+        #[arg(long)]
+        budget_length: Option<usize>,
+        /// Step budget (with --budget-length).
+        #[arg(long)]
+        budget_steps: Option<u64>,
+        /// Timeout per real-engine run, in milliseconds.
+        #[arg(long, default_value_t = 2000)]
+        verify_timeout: u64,
+    },
     /// Verify a certificate with the independent checker.
     #[command(
         name = "check-cert",

@@ -13,9 +13,12 @@ pub mod dfa;
 pub mod language;
 pub mod limits;
 mod lower;
+pub mod resolved;
 pub mod sha256;
 pub mod term;
 
 pub use alphabet::Alphabet;
-pub use language::{fingerprint_term, lower_into, minimal_of_term, Language, Mode};
+pub use language::{
+    fingerprint_term, lower_into, minimal_of_term, resolve, Language, Mode, Resolved,
+};
 pub use limits::{Budget, Limits};

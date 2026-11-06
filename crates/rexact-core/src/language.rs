@@ -172,3 +172,43 @@ pub fn minimal_of_term(
     let mut dfa = Dfa::new(store, root, alphabet.name(), &mut budget).map_err(limit)?;
     dfa.minimize(store, &mut budget).map_err(limit)
 }
+
+/// A pattern resolved for backtracking analysis, with the store its
+/// zero-width terms live in.
+pub struct Resolved {
+    /// The tree.
+    pub root: crate::resolved::RNode,
+    /// Store holding assertion terms.
+    pub store: TermStore,
+    /// Alphabet mode in force.
+    pub alphabet: Alphabet,
+}
+
+/// Resolve `p` for analysis (does not build any automaton).
+pub fn resolve(
+    p: &Pattern,
+    alphabet: Option<Alphabet>,
+    limits: &Limits,
+) -> Result<Resolved, RexactError> {
+    let alphabet = alphabet.unwrap_or_else(|| Alphabet::default_for(p.dialect, p.flags));
+    let mut store = TermStore::new(alphabet.universe());
+    let mut budget = Budget::new(limits.clone());
+    budget
+        .check_length(p.source.chars().count() as u64)
+        .map_err(limit)?;
+    let root = {
+        let mut l = Lower {
+            store: &mut store,
+            alphabet,
+            dialect: p.dialect,
+            chars: p.source.chars().collect(),
+            budget: &mut budget,
+        };
+        l.resolve_pattern(p)?
+    };
+    Ok(Resolved {
+        root,
+        store,
+        alphabet,
+    })
+}

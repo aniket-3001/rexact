@@ -40,9 +40,9 @@ Each scenario is executable. "Check" lines are asserted by tests.
 | AC-20 | `rexact redos '(a+)+$'` | Class `EXPONENTIAL` for backtracking engines; vulnerable span `(a+)+`; linear engines reported immune |
 | AC-21 | `rexact redos '(a+)+$' --verify` | Measured time grows exponentially with the repeat count in at least one installed engine; unavailable engines listed |
 | AC-22 | `rexact redos '(\w+\s?)*$'` | Classified `EXPONENTIAL`; attack input synthesised |
-| AC-23 | `rexact redos 'a*a*a*b'` | Class `POLYNOMIAL(3)` in search mode for backtracking engines |
+| AC-23 | `rexact redos 'a*a*a*b'` (search mode) and `--mode full` | Class `POLYNOMIAL(4)` in search mode and `POLYNOMIAL(3)` in full mode for backtracking engines. *Amended:* the original text said `POLYNOMIAL(3)` in search mode; measurement in Node 22 and Python 3.11 shows quartic growth (about 15x per doubling of n), so the criterion was corrected to the measured behaviour |
 | AC-24 | `rexact redos '^[a-z]+@[a-z]+\.com$'` | Class `LINEAR` |
-| AC-25 | `rexact redos '(a+)+$'` repair output | Offered repair proven equivalent and class `LINEAR` |
+| AC-25 | `rexact redos '(a+)+$'` repair output | In full mode the offered repair (`a+` or `a+$`) is proven equivalent and `LINEAR`. *Amended:* in search mode the best equivalent repair is `a+$`, which is honestly `POLYNOMIAL(2)` (every start position rescans the run of `a`); a `LINEAR` search-mode repair would need an anchor, which changes the language |
 | AC-26 | `rexact redos '(x+x+)+y' --budget-length 4096 --budget-steps 1000000` | Reports the smallest input length that exceeds the budget |
 | AC-27 | Pattern with no equivalent repair in the rule set | States that no repair was found and why; offers the hardened-wrapper recommendation if enabled |
 

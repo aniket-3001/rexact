@@ -167,6 +167,7 @@ dependencies = [
  "rexact-analysis",
  "rexact-check",
  "rexact-core",
+ "rexact-engines",
  "rexact-syntax",
  "serde_json",
 ]
@@ -178,6 +179,10 @@ dependencies = [
  "rexact-syntax",
  "rexact-unicode",
 ]
+
+[[package]]
+name = "rexact-engines"
+version = "0.1.0"
 
 [[package]]
 name = "rexact-syntax"

@@ -183,3 +183,21 @@ pub fn simplify(
         }),
     }
 }
+
+/// The synthesised pattern for `pattern`'s full-mode language, proven, regardless of length.
+/// Used by repair as a candidate source.
+pub fn simplify_any(
+    pattern: &Pattern,
+    dialect: Dialect,
+    flags: Flags,
+    opt: &Options,
+) -> Result<String, ErrorCode> {
+    let o = Options {
+        mode: Mode::Full,
+        ..opt.clone()
+    };
+    let mut prep = prepare(&[pattern], &o).map_err(|e| e.kind)?;
+    let t = prep.roots[0];
+    let alphabet = prep.alphabet;
+    synth_proven(&mut prep.store, t, alphabet, dialect, flags, &o)
+}
