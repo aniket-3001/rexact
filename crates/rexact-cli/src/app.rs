@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const SCHEMA: &str = "rexact/1";
 /// Unicode data version used for properties and case folding; filled in by
 /// the Unicode data milestone.
-pub const UNICODE_VERSION: &str = "not pinned yet (Unicode tables arrive in milestone M5)";
+pub const UNICODE_VERSION: &str = rexact_unicode::UNICODE_VERSION;
 
 /// A finished command: exit code plus both renderings.
 pub struct Done {
@@ -56,6 +56,7 @@ pub fn run(cli: Cli) -> u8 {
         _ => std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
     };
     let json_out = cli.common.format == "json";
+    let c_format = cli.common.format.clone();
     match execute(&cli) {
         Ok(mut done) => {
             if cli.common.stats {
@@ -64,7 +65,25 @@ pub fn run(cli: Cli) -> u8 {
                     .push_str(&format!("  stats: {ms:.1} ms elapsed\n"));
                 done.json["stats"] = json!({"elapsed_ms": ms});
             }
-            if json_out {
+            let sarif_doc = done.json.get("sarif_doc").cloned();
+            let md_doc = done.json.get("markdown_doc").cloned();
+            if let Some(o) = done.json.as_object_mut() {
+                o.remove("sarif_doc");
+                o.remove("markdown_doc");
+            }
+            if c_format == "sarif" && sarif_doc.is_some() {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&sarif_doc).unwrap_or_default()
+                );
+            } else if c_format == "markdown" && md_doc.is_some() {
+                print!(
+                    "{}",
+                    md_doc
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_default()
+                );
+            } else if json_out {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&done.json).unwrap_or_default()
@@ -105,6 +124,8 @@ fn paint(text: &str, color: bool) -> String {
     }
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
     let c = if first.starts_with("EQUIV")
+        || first.starts_with("CLEAN")
+        || first.starts_with("OK")
         || first.starts_with("EMPTY")
         || first.starts_with("UNIVERSAL")
         || first.starts_with("SUBSET")
@@ -138,6 +159,8 @@ fn command_name(c: &Command) -> &'static str {
         Command::Simplify { .. } => "simplify",
         Command::Lint { .. } => "lint",
         Command::Redos { .. } => "redos",
+        Command::Review { .. } => "review",
+        Command::Scan { .. } => "scan",
         Command::Info => "info",
         Command::Selftest => "selftest",
     }
@@ -236,9 +259,9 @@ fn options_with(c: &Common, default_mode: &str) -> Result<Options, Failure> {
             )))
         }
     };
-    if !matches!(c.format.as_str(), "text" | "json") {
+    if !matches!(c.format.as_str(), "text" | "json" | "sarif" | "markdown") {
         return Err(usage(format!(
-            "unknown format '{}'; valid formats: text, json",
+            "unknown format '{}'; valid formats: text, json, sarif, markdown",
             c.format
         )));
     }
@@ -352,7 +375,10 @@ fn execute(cli: &Cli) -> Res {
         c,
         if matches!(
             cli.command,
-            Command::Dialects { .. } | Command::Redos { .. }
+            Command::Dialects { .. }
+                | Command::Redos { .. }
+                | Command::Review { .. }
+                | Command::Scan { .. }
         ) {
             "search"
         } else {
@@ -498,6 +524,10 @@ fn execute(cli: &Cli) -> Res {
             };
             crate::more::run_redos(&text, &pat, &args, c, &opt)
         }
+        Command::Review { base, head, policy } => {
+            crate::review::run_review(base, head, policy.as_deref(), c, &opt)
+        }
+        Command::Scan { path, policy } => crate::review::run_scan(path, policy.as_deref(), c, &opt),
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
     }

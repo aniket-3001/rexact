@@ -196,6 +196,28 @@ pub enum Command {
         #[arg(long, default_value_t = 2000)]
         verify_timeout: u64,
     },
+    /// Compare the regular expressions in two revisions, directories or files.
+    #[command(
+        after_help = "Examples:\n  rexact review main HEAD\n  rexact review old/ new/ --policy rexact.toml --format sarif"
+    )]
+    Review {
+        /// Base: a git revision, a directory or a file.
+        base: String,
+        /// Head: a git revision, a directory or a file.
+        head: String,
+        /// Policy file (default: ./rexact.toml when present).
+        #[arg(long)]
+        policy: Option<String>,
+    },
+    /// Report every regular expression in a source tree with its ReDoS class.
+    #[command(after_help = "Example:\n  rexact scan src/ --format sarif")]
+    Scan {
+        /// Directory or source file.
+        path: String,
+        /// Policy file (default: ./rexact.toml when present).
+        #[arg(long)]
+        policy: Option<String>,
+    },
     /// Verify a certificate with the independent checker.
     #[command(
         name = "check-cert",

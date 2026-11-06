@@ -7,6 +7,7 @@
 mod app;
 mod cli;
 mod more;
+mod review;
 mod selftest;
 
 use clap::Parser;

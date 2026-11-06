@@ -202,3 +202,28 @@ test = "ac21_verify_measures_real_engines_and_lists_skipped_ones"
 id = "engines-killed-on-timeout"
 text = "Reference engines run as child processes and are killed at the timeout; pattern text is passed as data, never executed."
 test = "hostile_input_cannot_run_past_the_timeout"
+
+[[claim]]
+id = "extractor-locates-patterns"
+text = "Pattern literals and constructor calls in JavaScript, TypeScript, Python, Go, Rust and Java are found with their line and column; comments and string contents are not scanned; unresolvable arguments are listed."
+test = "ac34_scan_finds_every_language_with_positions"
+
+[[claim]]
+id = "review-classifies-changes"
+text = "review classifies changed patterns as EQUIVALENT, WIDENED, NARROWED, DIFFERENT, NEW_RISK, FIXED_RISK, ADDED or REMOVED, with example inputs, between git revisions, directories or files."
+test = "ac29_widening_has_example_and_policy_can_forbid_it"
+
+[[claim]]
+id = "review-sarif-locations"
+text = "SARIF output places each finding at the right file and line."
+test = "ac30_new_risk_with_attack_and_sarif_location"
+
+[[claim]]
+id = "ignore-needs-reason"
+text = "Ignore entries and ignore annotations without a reason fail with RX-C002; unknown configuration names fail with RX-C003."
+test = "ac33_ignore_without_reason_is_a_configuration_error"
+
+[[claim]]
+id = "unresolved-listed"
+text = "Patterns built at run time are listed as UNRESOLVED with their location, never skipped."
+test = "ac32_variable_patterns_are_listed_unresolved"
