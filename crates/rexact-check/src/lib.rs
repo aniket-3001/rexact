@@ -50,6 +50,13 @@ pub(crate) fn malformed(msg: impl Into<String>) -> CheckError {
 /// Run `f` on a thread with a large stack: terms from counted repetition are
 /// thousands of levels deep and the checker is plainly recursive. A panic in
 /// the checker aborts the process: it must never be mistaken for "valid".
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn on_big_stack<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    // No threads on WebAssembly: the module is linked with a large stack instead.
+    f()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn on_big_stack<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
     match std::thread::Builder::new()
         .stack_size(256 * 1024 * 1024)

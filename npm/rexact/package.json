@@ -1,0 +1,9 @@
+{
+  "name": "rexact",
+  "version": "0.1.0",
+  "description": "Prove regex equivalence, find ReDoS, compare dialects (WebAssembly build)",
+  "main": "index.js",
+  "files": ["index.js", "rexact.wasm"],
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}

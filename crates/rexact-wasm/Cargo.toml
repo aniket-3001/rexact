@@ -1,0 +1,16 @@
+[package]
+name = "rexact-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# The only crate in the workspace allowed unsafe code: the C ABI needs raw pointers.
+[lints.rust]
+unsafe_code = "allow"
+
+[dependencies]
+rexact-api = { path = "../rexact-api" }

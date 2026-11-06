@@ -7,7 +7,36 @@
 //! whose exit class is "unknown" (2) or a usage error (3).
 
 use rexact_syntax::error::ErrorCode;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+/// Monotonic clock that is inert on WebAssembly (where `Instant` panics):
+/// there the time limit is not enforced and other limits still apply.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    start: std::time::Instant,
+}
+
+impl Clock {
+    /// Start now.
+    pub fn now() -> Self {
+        Clock {
+            #[cfg(not(target_arch = "wasm32"))]
+            start: std::time::Instant::now(),
+        }
+    }
+    /// Time since start (always zero on WebAssembly).
+    pub fn elapsed(&self) -> Duration {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.start.elapsed()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Duration::ZERO
+        }
+    }
+}
 
 /// Configured limits. All fields are public so they can be reported verbatim
 /// in results.
@@ -47,7 +76,7 @@ impl Default for Limits {
 #[derive(Debug)]
 pub struct Budget {
     limits: Limits,
-    start: Instant,
+    start: Clock,
     states: u64,
     memory: u64,
     hit: Option<ErrorCode>,
@@ -58,7 +87,7 @@ impl Budget {
     pub fn new(limits: Limits) -> Self {
         Self {
             limits,
-            start: Instant::now(),
+            start: Clock::now(),
             states: 0,
             memory: 0,
             hit: None,

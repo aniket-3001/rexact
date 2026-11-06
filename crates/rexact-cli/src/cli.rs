@@ -228,4 +228,9 @@ pub enum Command {
     Info,
     /// Run the embedded known-answer suite.
     Selftest,
+    /// Print a shell completion script (bash, zsh, fish, powershell, elvish) or the man page (man).
+    Completions {
+        /// Shell name, or `man`.
+        shell: String,
+    },
 }

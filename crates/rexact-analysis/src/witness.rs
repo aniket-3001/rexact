@@ -217,7 +217,7 @@ fn enumerate_len(
         seg: 0,
         offset: 0,
     }];
-    let started = std::time::Instant::now();
+    let started = rexact_core::limits::Clock::now();
     while !stack.is_empty() {
         if started.elapsed() > limits.time {
             return Err(ErrorCode::L002);

@@ -21,6 +21,8 @@ rexact-engines = { path = "../rexact-engines" }
 rexact-extract = { path = "../rexact-extract" }
 rexact-unicode = { path = "../rexact-unicode" }
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
+clap_mangen = "0.2"
 serde_json = "1"
 
 [dev-dependencies]

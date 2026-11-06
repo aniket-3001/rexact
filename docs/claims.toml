@@ -227,3 +227,8 @@ test = "ac33_ignore_without_reason_is_a_configuration_error"
 id = "unresolved-listed"
 text = "Patterns built at run time are listed as UNRESOLVED with their location, never skipped."
 test = "ac32_variable_patterns_are_listed_unresolved"
+
+[[claim]]
+id = "wasm-native-parity"
+text = "The WebAssembly build and the native build return byte-identical JSON for equivalence, comparison, ReDoS and lint requests, including errors."
+test = "wasm_and_native_agree_byte_for_byte"

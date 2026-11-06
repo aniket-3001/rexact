@@ -18,6 +18,8 @@ if ($LASTEXITCODE -ne 0) { $ok = $false }
 python scripts/check_independence.py
 if ($LASTEXITCODE -ne 0) { $ok = $false }
 
+cargo build -p rexact-wasm --target wasm32-unknown-unknown --release 2>&1 | Out-Null
+$env:REXACT_REQUIRE_WASM = "1"
 $o = cargo test --workspace 2>&1 | Out-String
 $fail = ($o -split "`n" | Select-String "test result: FAILED|^error(\[|:)|panicked at")
 $sum = ($o -split "`n" | Select-String "test result: ok\. (\d+) passed" | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Sum).Sum

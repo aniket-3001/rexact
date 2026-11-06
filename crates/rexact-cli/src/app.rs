@@ -163,6 +163,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::Scan { .. } => "scan",
         Command::Info => "info",
         Command::Selftest => "selftest",
+        Command::Completions { .. } => "completions",
     }
 }
 
@@ -530,6 +531,7 @@ fn execute(cli: &Cli) -> Res {
         Command::Scan { path, policy } => crate::review::run_scan(path, policy.as_deref(), c, &opt),
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
+        Command::Completions { .. } => Ok(info(c)),
     }
 }
 

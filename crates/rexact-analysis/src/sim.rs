@@ -382,6 +382,20 @@ pub fn contexts(store: &mut TermStore, input: &[u32]) -> Vec<u32> {
 }
 
 /// Simulate on a thread with a large stack, so deep backtracking cannot overflow.
+#[cfg(target_arch = "wasm32")]
+pub fn simulate(
+    prog: &Program,
+    store: &mut TermStore,
+    input: &[u32],
+    mode: SimMode,
+    step_limit: u64,
+) -> SimResult {
+    let ctxs = contexts(store, input);
+    simulate_on_stack(prog, store, &ctxs, input, mode, step_limit)
+}
+
+/// Simulate on a thread with a large stack, so deep backtracking cannot overflow.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn simulate(
     prog: &Program,
     store: &mut TermStore,

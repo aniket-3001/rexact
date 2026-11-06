@@ -7,3 +7,5 @@ oracle/rust-oracle/target/
 oracle/go-oracle/*.exe
 oracle/go-oracle/go-oracle
 __pycache__/
+web/rexact.wasm
+npm/rexact/rexact.wasm

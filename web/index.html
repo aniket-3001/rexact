@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'">
+<title>Rexact playground</title>
+<style>
+  :root { color-scheme: light dark; --ok:#0a7d33; --bad:#b3261e; --warn:#8a5a00; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 0 auto; padding: 1rem; }
+  nav[role=tablist] { display:flex; gap:.25rem; flex-wrap:wrap; margin-bottom:1rem; }
+  nav button { padding:.5rem 1rem; border:1px solid currentColor; background:none; color:inherit; cursor:pointer; border-radius:.25rem; }
+  nav button[aria-selected=true] { font-weight:700; text-decoration: underline; }
+  :focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+  label { display:block; font-weight:600; margin-top:.75rem; }
+  input[type=text] { width:100%; box-sizing:border-box; font:inherit; font-family:ui-monospace,monospace; padding:.4rem; }
+  select, button.go { font:inherit; padding:.35rem .6rem; }
+  .row { display:flex; gap:1rem; flex-wrap:wrap; align-items:end; }
+  #banner { margin-top:1rem; padding:.75rem 1rem; border:2px solid; border-radius:.35rem; font-weight:700; }
+  #banner.proven { color:var(--ok); } #banner.refuted { color:var(--bad); } #banner.unknown,#banner.error { color:var(--warn); }
+  pre { background: color-mix(in srgb, currentColor 8%, transparent); padding:.75rem; overflow:auto; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<h1>Rexact</h1>
+<p>Prove regex equivalence, find backtracking blow-ups, compare dialects. Everything runs in your browser; nothing is sent anywhere.</p>
+<nav role="tablist" aria-label="Panes">
+  <button role="tab" id="tab-equiv" aria-selected="true" aria-controls="pane">Equivalence</button>
+  <button role="tab" id="tab-redos" aria-selected="false" aria-controls="pane">ReDoS lab</button>
+  <button role="tab" id="tab-compare" aria-selected="false" aria-controls="pane">Compare</button>
+  <button role="tab" id="tab-gallery" aria-selected="false" aria-controls="pane">Gallery</button>
+</nav>
+<main id="pane" role="tabpanel">
+  <form id="form" autocomplete="off">
+    <label for="a" id="la">Pattern A</label><input type="text" id="a" spellcheck="false">
+    <div id="bwrap"><label for="b">Pattern B</label><input type="text" id="b" spellcheck="false"></div>
+    <div class="row">
+      <div><label for="dialect">Dialect</label>
+        <select id="dialect"><option>ecma</option><option>python</option><option>go</option><option>rust</option><option>pcre2</option></select></div>
+      <div><label for="flags">Flags</label><input type="text" id="flags" size="6" spellcheck="false"></div>
+      <div><label for="mode">Mode</label><select id="mode"><option>full</option><option>search</option></select></div>
+      <button class="go" type="submit">Run</button>
+      <button class="go" type="button" id="copy">Copy command</button>
+    </div>
+  </form>
+  <div id="banner" role="status" aria-live="polite">Ready.</div>
+  <pre id="detail" tabindex="0" aria-label="Details"></pre>
+  <div id="gallery" class="hidden"></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
