@@ -14,11 +14,11 @@ mod selftest;
 
 use clap::Parser;
 
-fn main() {
+fn main() -> std::process::ExitCode {
     // Parse before spawning so --help/--version/usage errors behave normally.
     let parsed = cli::Cli::parse();
     if let cli::Command::Completions { shell } = &parsed.command {
-        std::process::exit(completions(shell));
+        return std::process::ExitCode::from(completions(shell));
     }
     // batch and repl drive many commands, each on the big-stack thread below.
     let parsed = match &parsed.command {
@@ -50,10 +50,10 @@ fn main() {
             70
         }
     };
-    std::process::exit(i32::from(code));
+    std::process::ExitCode::from(code)
 }
 
-fn run_on_big_stack(f: impl FnOnce() -> u8 + Send + 'static) {
+fn run_on_big_stack(f: impl FnOnce() -> u8 + Send + 'static) -> std::process::ExitCode {
     let code = match std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f) {
         Ok(h) => h.join().unwrap_or_else(|_| {
             eprintln!("error: RX-X001: internal error (a defect). Please report it with the command you ran and a minimal pattern.");
@@ -61,11 +61,11 @@ fn run_on_big_stack(f: impl FnOnce() -> u8 + Send + 'static) {
         }),
         Err(_) => 70,
     };
-    std::process::exit(i32::from(code));
+    std::process::ExitCode::from(code)
 }
 
 /// Write a completion script or the man page to standard output.
-fn completions(shell: &str) -> i32 {
+fn completions(shell: &str) -> u8 {
     use clap::CommandFactory;
     use clap_complete::Shell;
     let mut cmd = cli::Cli::command();
@@ -79,7 +79,9 @@ fn completions(shell: &str) -> i32 {
     }
     match shell.parse::<Shell>() {
         Ok(sh) => {
-            clap_complete::generate(sh, &mut cmd, "rexact", &mut std::io::stdout());
+            let mut buf = Vec::new();
+            clap_complete::generate(sh, &mut cmd, "rexact", &mut buf);
+            let _ = std::io::Write::write_all(&mut std::io::stdout(), &buf);
             0
         }
         Err(_) => {

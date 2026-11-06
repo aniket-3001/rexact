@@ -9,3 +9,7 @@ oracle/go-oracle/go-oracle
 __pycache__/
 web/rexact.wasm
 npm/rexact/rexact.wasm
+*.profraw
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
