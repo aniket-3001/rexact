@@ -361,16 +361,14 @@ fn unmodelled_features_are_rejected_not_approximated() {
         )
         .err()
     };
+    // Lookbehind bodies may not contain anchors or lookaround: rejected with RX-U005.
     for (d, fl, p) in [
-        (Dialect::Ecma, "", "^a"),
-        (Dialect::Ecma, "", "a$"),
-        (Dialect::Ecma, "", "\\ba"),
-        (Dialect::Ecma, "", "(?=a)a"),
-        (Dialect::Python, "", "\\Aa"),
-        (Dialect::Python, "", "(?<=a)b"),
+        (Dialect::Ecma, "", "(?<=^)a"),
+        (Dialect::Python, "", "(?<=\\b)a"),
+        (Dialect::Ecma, "", "(?<!(?=a)a)b"),
     ] {
         let e = compile(d, fl, p).unwrap_or_else(|| panic!("{p} should be rejected"));
-        assert_eq!(e.code(), "RX-U007", "{p}");
+        assert_eq!(e.code(), "RX-U005", "{p}");
         assert!(e.position.is_some());
     }
 }

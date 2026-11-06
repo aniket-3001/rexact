@@ -140,12 +140,12 @@ fn ac09_corrupted_certificates_are_rejected() {
     assert_eq!(code(&altered), "RX-E001");
 
     // Add a pair whose terms disagree on the empty string.
-    let flipped = json.replacen("\"pairs\":[", "\"pairs\":[[\"e\",\"0\"],", 1);
+    let flipped = json.replacen("\"pairs\":[", "\"pairs\":[[\"e\",\"0\",null],", 1);
     assert_eq!(code(&flipped), "RX-E001");
 
     // Merge all symbol classes into one: the partition is too coarse.
     let cls_start = json.find("\"classes\":[").unwrap();
-    let cls_end = json.find("\"a\":").unwrap();
+    let cls_end = json.find("\"aux\":").unwrap();
     let uni_start = json.find("\"universe\":").unwrap() + 11;
     let uni = &json[uni_start..json.find(",\"classes\"").unwrap()];
     let merged = format!(

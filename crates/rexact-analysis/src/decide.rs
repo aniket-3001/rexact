@@ -15,7 +15,7 @@ use crate::display::Witness;
 use crate::setexpr::Source;
 use rexact_core::charset::{refine_all, CharSet};
 use rexact_core::limits::{Budget, Limits};
-use rexact_core::term::{TermId, TermStore};
+use rexact_core::term::{TermId, TermStore, NO_CTX};
 use rexact_core::{Alphabet, Mode};
 use rexact_syntax::error::{ErrorCode, RexactError};
 use std::collections::HashMap;
@@ -163,40 +163,60 @@ pub fn equiv_terms(
 ) -> EquivOutcome {
     let (pa, pb) = (store.partition(a), store.partition(b));
     let classes = refine_all(&pa, &pb);
+    let dep = |s: &TermStore, x: TermId, y: TermId| s.ctx_dep(x) || s.ctx_dep(y);
+    let start_ctx = if dep(store, a, b) {
+        store.ctx_start()
+    } else {
+        NO_CTX
+    };
     if a == b {
-        return EquivOutcome::Equivalent(build_certificate(store, alphabet, &classes, a, b, &[]));
+        return EquivOutcome::Equivalent(build_certificate(
+            store,
+            alphabet,
+            &classes,
+            a,
+            b,
+            start_ctx,
+            &[],
+        ));
     }
     let mut budget = Budget::new(limits.clone());
     let reps: Vec<u32> = classes.iter().filter_map(CharSet::smallest).collect();
 
-    // nodes[i] = (left, right, parent index, symbol that led here)
-    let mut nodes: Vec<(TermId, TermId, usize, u32)> = vec![(a, b, usize::MAX, 0)];
-    let mut seen: HashMap<(TermId, TermId), usize> = HashMap::new();
-    seen.insert((a, b), 0);
+    // nodes[i] = (left, right, context, parent index, symbol that led here)
+    let mut nodes: Vec<(TermId, TermId, u32, usize, u32)> = vec![(a, b, start_ctx, usize::MAX, 0)];
+    let mut seen: HashMap<(TermId, TermId, u32), usize> = HashMap::new();
+    seen.insert((a, b, start_ctx), 0);
     let mut seen_terms = store.len();
     let mut head = 0;
     while head < nodes.len() {
         if let Err(code) = budget.check_time() {
             return EquivOutcome::Unknown(code);
         }
-        let (x, y, _, _) = nodes[head];
-        if store.nullable(x) != store.nullable(y) {
+        let (x, y, ctx, _, _) = nodes[head];
+        let (ax, ay) = (store.accepting(x, ctx), store.accepting(y, ctx));
+        if ax != ay {
             let mut symbols = Vec::new();
             let mut i = head;
-            while nodes[i].2 != usize::MAX {
-                symbols.push(nodes[i].3);
-                i = nodes[i].2;
+            while nodes[i].3 != usize::MAX {
+                symbols.push(nodes[i].4);
+                i = nodes[i].3;
             }
             symbols.reverse();
-            let accepted_by = if store.nullable(x) { Side::A } else { Side::B };
+            let accepted_by = if ax { Side::A } else { Side::B };
             return EquivOutcome::NotEquivalent {
                 witness: Witness::new(symbols, alphabet),
                 accepted_by,
             };
         }
         for &rep in &reps {
-            let (dx, dy) = (store.deriv(x, rep), store.deriv(y, rep));
-            if dx == dy || seen.contains_key(&(dx, dy)) {
+            let (dx, dy) = (store.deriv_in(x, rep, ctx), store.deriv_in(y, rep, ctx));
+            let next_ctx = if dep(store, dx, dy) {
+                store.advance_ctx(ctx, rep)
+            } else {
+                NO_CTX
+            };
+            if dx == dy || seen.contains_key(&(dx, dy, next_ctx)) {
                 continue;
             }
             let grown = store.len().saturating_sub(seen_terms) as u64;
@@ -207,13 +227,33 @@ pub fn equiv_terms(
             {
                 return EquivOutcome::Unknown(code);
             }
-            seen.insert((dx, dy), nodes.len());
-            nodes.push((dx, dy, head, rep));
+            seen.insert((dx, dy, next_ctx), nodes.len());
+            nodes.push((dx, dy, next_ctx, head, rep));
         }
         head += 1;
     }
-    let pairs: Vec<(TermId, TermId)> = nodes.iter().map(|n| (n.0, n.1)).collect();
-    EquivOutcome::Equivalent(build_certificate(store, alphabet, &classes, a, b, &pairs))
+    let pairs: Vec<(TermId, TermId, u32)> = nodes.iter().map(|n| (n.0, n.1, n.2)).collect();
+    EquivOutcome::Equivalent(build_certificate(
+        store, alphabet, &classes, a, b, start_ctx, &pairs,
+    ))
+}
+
+fn ctx_json(store: &TermStore, id: u32) -> String {
+    if id == NO_CTX {
+        return "null".to_string();
+    }
+    let c = store.ctx(id);
+    let tracks: Vec<String> = c
+        .tracks
+        .iter()
+        .map(|&t| format!("\"{}\"", store.to_spec(t)))
+        .collect();
+    format!(
+        "{{\"s\":{},\"b\":{},\"t\":[{}]}}",
+        c.start,
+        c.bits,
+        tracks.join(",")
+    )
 }
 
 fn build_certificate(
@@ -222,20 +262,36 @@ fn build_certificate(
     classes: &[CharSet],
     a: TermId,
     b: TermId,
-    pairs: &[(TermId, TermId)],
+    start_ctx: u32,
+    pairs: &[(TermId, TermId, u32)],
 ) -> Certificate {
-    // The start pair is only listed when it is not identical.
-    let listed: Vec<&(TermId, TermId)> = pairs.iter().filter(|(x, y)| x != y).collect();
+    // Identical pairs are trivially equivalent and need not be listed.
+    let listed: Vec<&(TermId, TermId, u32)> = pairs.iter().filter(|(x, y, _)| x != y).collect();
     let classes_json: Vec<String> = classes.iter().map(json_ranges).collect();
     let pairs_json: Vec<String> = listed
         .iter()
-        .map(|(x, y)| format!("[\"{}\",\"{}\"]", store.to_spec(*x), store.to_spec(*y)))
+        .map(|(x, y, c)| {
+            format!(
+                "[\"{}\",\"{}\",{}]",
+                store.to_spec(*x),
+                store.to_spec(*y),
+                ctx_json(store, *c)
+            )
+        })
+        .collect();
+    let aux: Vec<String> = store.aux_sets().iter().map(json_ranges).collect();
+    let trackers: Vec<String> = (0..=u8::MAX)
+        .map_while(|i| store.tracker_body(i))
+        .map(|b| format!("\"{}\"", store.to_spec(b)))
         .collect();
     let json = format!(
-        "{{\"format\":\"rexact-cert\",\"version\":1,\"alphabet\":\"{}\",\"universe\":{},\"classes\":[{}],\"a\":\"{}\",\"b\":\"{}\",\"pairs\":[{}]}}",
+        "{{\"format\":\"rexact-cert\",\"version\":1,\"alphabet\":\"{}\",\"universe\":{},\"classes\":[{}],\"aux\":[{}],\"trackers\":[{}],\"start_ctx\":{},\"a\":\"{}\",\"b\":\"{}\",\"pairs\":[{}]}}",
         alphabet.name(),
         json_ranges(store.universe()),
         classes_json.join(","),
+        aux.join(","),
+        trackers.join(","),
+        ctx_json(store, start_ctx),
         store.to_spec(a),
         store.to_spec(b),
         pairs_json.join(",")

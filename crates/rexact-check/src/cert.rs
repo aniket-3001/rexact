@@ -17,7 +17,9 @@
 //! bisimulation, hence `a` and `b` accept the same strings.
 
 use crate::json::{self, J};
-use crate::term::{self, deriv, leaf_sets, norm_ranges, parse_spec, ranges_intersect, Ranges, T};
+use crate::term::{
+    self, leaf_sets, norm_ranges, parse_spec, ranges_intersect, Ctx, Ranges, World, T,
+};
 use crate::{malformed, on_big_stack, rejected, CheckError};
 use std::collections::HashSet;
 
@@ -66,6 +68,45 @@ pub fn check_certificate(json_text: &str) -> Result<CertInfo, CheckError> {
     on_big_stack(move || check_certificate_inner(&text))
 }
 
+fn parse_ctx(j: &J, world: &World) -> Result<Option<Ctx>, CheckError> {
+    if matches!(j, J::Null) {
+        return Ok(None);
+    }
+    let start = match field(j, "s")? {
+        J::Bool(b) => *b,
+        _ => return Err(malformed("context 's' must be a boolean")),
+    };
+    let bits = field(j, "b")?
+        .as_num()
+        .ok_or_else(|| malformed("context 'b' must be a number"))?;
+    let mut tracks = Vec::new();
+    for t in field(j, "t")?
+        .as_arr()
+        .ok_or_else(|| malformed("context 't' must be an array"))?
+    {
+        tracks
+            .push(parse_spec(t.as_str().ok_or_else(|| {
+                malformed("tracker state must be a string")
+            })?)?);
+    }
+    if tracks.len() != world.trackers.len()
+        || (bits >> world.aux.len().min(63)) != 0 && world.aux.len() < 64
+    {
+        return Err(malformed(
+            "context does not match the declared auxiliary sets and trackers",
+        ));
+    }
+    Ok(Some(Ctx {
+        start,
+        bits,
+        tracks,
+    }))
+}
+
+fn ctx_key(c: &Option<Ctx>) -> String {
+    c.as_ref().map_or("-".to_string(), Ctx::key)
+}
+
 fn check_certificate_inner(text: &str) -> Result<CertInfo, CheckError> {
     let doc = json::parse(text)?;
     if field(&doc, "format")?.as_str() != Some("rexact-cert")
@@ -89,6 +130,28 @@ fn check_certificate_inner(text: &str) -> Result<CertInfo, CheckError> {
         }
         classes.push(r);
     }
+    let mut aux: Vec<Ranges> = Vec::new();
+    for a in field(&doc, "aux")?
+        .as_arr()
+        .ok_or_else(|| malformed("aux must be an array"))?
+    {
+        aux.push(norm_ranges(ranges_of(a)?));
+    }
+    let mut trackers = Vec::new();
+    for t in field(&doc, "trackers")?
+        .as_arr()
+        .ok_or_else(|| malformed("trackers must be an array"))?
+    {
+        trackers.push(parse_spec(
+            t.as_str()
+                .ok_or_else(|| malformed("tracker must be a string"))?,
+        )?);
+    }
+    let world = World {
+        universe: universe.clone(),
+        aux,
+        trackers,
+    };
 
     // (1a) classes are disjoint and cover the universe exactly.
     let mut covered: Ranges = Vec::new();
@@ -114,29 +177,50 @@ fn check_certificate_inner(text: &str) -> Result<CertInfo, CheckError> {
             .as_str()
             .ok_or_else(|| malformed("'b' must be a string"))?,
     )?;
-    let mut pairs: Vec<(T, T)> = Vec::new();
+    let start_ctx = parse_ctx(field(&doc, "start_ctx")?, &world)?;
+    let mut pairs: Vec<(T, T, Option<Ctx>)> = Vec::new();
     for p in field(&doc, "pairs")?
         .as_arr()
         .ok_or_else(|| malformed("pairs must be an array"))?
     {
-        let e = p.as_arr().ok_or_else(|| malformed("pair must be [a, b]"))?;
+        let e = p
+            .as_arr()
+            .ok_or_else(|| malformed("pair must be [a, b, ctx]"))?;
         match (
             e.first().and_then(J::as_str),
             e.get(1).and_then(J::as_str),
+            e.get(2),
             e.len(),
         ) {
-            (Some(x), Some(y), 2) => pairs.push((parse_spec(x)?, parse_spec(y)?)),
-            _ => return Err(malformed("pair must be [a, b] of strings")),
+            (Some(x), Some(y), Some(c), 3) => {
+                pairs.push((parse_spec(x)?, parse_spec(y)?, parse_ctx(c, &world)?))
+            }
+            _ => return Err(malformed("pair must be [a, b, ctx]")),
         }
     }
 
-    // (1b) every symbol set anywhere is a union of classes within the universe.
-    let mut sets: Vec<Ranges> = Vec::new();
+    // (1b) every symbol set anywhere is a union of classes within the universe,
+    // and every assertion set / lookbehind body is declared.
+    let mut sets: Vec<Ranges> = world.aux.clone();
     leaf_sets(&a, &mut sets);
     leaf_sets(&b, &mut sets);
-    for (x, y) in &pairs {
+    let mut all_terms: Vec<&T> = vec![&a, &b];
+    for (x, y, c) in &pairs {
         leaf_sets(x, &mut sets);
         leaf_sets(y, &mut sets);
+        all_terms.push(x);
+        all_terms.push(y);
+        if let Some(c) = c {
+            c.tracks.iter().for_each(|t| leaf_sets(t, &mut sets));
+        }
+    }
+    for t in &world.trackers {
+        leaf_sets(t, &mut sets);
+    }
+    if !all_terms.iter().all(|t| world.declares(t)) {
+        return Err(rejected(
+            "a term uses an assertion set or lookbehind that the certificate does not declare",
+        ));
     }
     for s in &sets {
         if ranges_intersect(s, &universe) != *s {
@@ -152,31 +236,52 @@ fn check_certificate_inner(text: &str) -> Result<CertInfo, CheckError> {
         }
     }
 
-    let listed: HashSet<(String, String)> = pairs
+    // The context only matters when a term is context-dependent; otherwise it is "-".
+    let norm = |x: &T, y: &T, c: &Option<Ctx>| {
+        if x.dep || y.dep {
+            ctx_key(c)
+        } else {
+            "-".to_string()
+        }
+    };
+    let listed: HashSet<(String, String, String)> = pairs
         .iter()
-        .map(|(x, y)| (x.key.clone(), y.key.clone()))
+        .map(|(x, y, c)| (x.key.clone(), y.key.clone(), norm(x, y, c)))
         .collect();
-    let ok = |x: &T, y: &T| x.key == y.key || listed.contains(&(x.key.clone(), y.key.clone()));
+    let ok = |x: &T, y: &T, c: &Option<Ctx>| {
+        x.key == y.key || listed.contains(&(x.key.clone(), y.key.clone(), norm(x, y, c)))
+    };
 
     // (2) the start pair.
-    if !ok(&a, &b) {
+    if !ok(&a, &b, &start_ctx) {
         return Err(rejected(format!(
             "start pair ({}, {}) is not covered",
             a.key, b.key
         )));
     }
     // (3) acceptance and (4) closure under every class.
-    for (x, y) in &pairs {
-        if x.nullable != y.nullable {
+    let blank = Ctx {
+        start: false,
+        bits: 0,
+        tracks: Vec::new(),
+    };
+    for (x, y, c) in &pairs {
+        let here = c.as_ref().unwrap_or(&blank);
+        if world.accepting(x, here) != world.accepting(y, here) {
             return Err(rejected(format!(
                 "pair ({}, {}) disagrees on the empty string",
                 x.key, y.key
             )));
         }
-        for c in &classes {
-            let rep = c[0].0; // smallest member of the class
-            let (dx, dy) = (deriv(x, rep), deriv(y, rep));
-            if !ok(&dx, &dy) {
+        for class in &classes {
+            let rep = class[0].0; // smallest member of the class
+            let (dx, dy) = (world.derive(x, rep, here), world.derive(y, rep, here));
+            let next = if dx.dep || dy.dep {
+                Some(world.advance(here, rep))
+            } else {
+                None
+            };
+            if !ok(&dx, &dy, &next) {
                 return Err(rejected(format!(
                     "pair ({}, {}) has derivative pair ({}, {}) on class starting U+{:04X}, which is not listed",
                     x.key, y.key, dx.key, dy.key, rep
@@ -191,18 +296,69 @@ fn check_certificate_inner(text: &str) -> Result<CertInfo, CheckError> {
     })
 }
 
+/// Collect assertion sets and lookbehind bodies from specs, to build a world for witnesses.
+fn world_for(specs: &[&T]) -> World {
+    fn walk(t: &T, aux: &mut Vec<Ranges>, trk: &mut Vec<T>) {
+        match &t.k {
+            term::K::Assert(_, w, l) => {
+                for r in [w, l].into_iter().flatten() {
+                    if !aux.contains(r) {
+                        aux.push(r.clone());
+                    }
+                }
+            }
+            term::K::Behind(_, b) => {
+                if !trk.iter().any(|x| x.key == b.key) {
+                    trk.push(b.clone());
+                }
+            }
+            term::K::Ahead(_, x) | term::K::Star(x) | term::K::Not(x) => walk(x, aux, trk),
+            term::K::Cat(a, b) => {
+                walk(a, aux, trk);
+                walk(b, aux, trk);
+            }
+            term::K::Alt(v) | term::K::And(v) => v.iter().for_each(|x| walk(x, aux, trk)),
+            _ => {}
+        }
+    }
+    let (mut aux, mut trk) = (Vec::new(), Vec::new());
+    for t in specs {
+        walk(t, &mut aux, &mut trk);
+    }
+    World {
+        universe: vec![(0, 0x10FFFF)],
+        aux,
+        trackers: trk,
+    }
+}
+
+/// Run a term over `input` from the start of the text; true if it accepts.
+fn run_term(t: T, world: &World, input: &[u32]) -> bool {
+    let sigma = world.sigma_star();
+    let mut ctx = Ctx {
+        start: true,
+        bits: 0,
+        tracks: world
+            .trackers
+            .iter()
+            .map(|b| term::cat(sigma.clone(), b.clone()))
+            .collect(),
+    };
+    let mut t = t;
+    for &c in input {
+        t = world.derive(&t, c, &ctx);
+        ctx = world.advance(&ctx, c);
+    }
+    world.accepting(&t, &ctx)
+}
+
 /// Does `spec` accept `input`? Simple derivative simulation.
 pub fn check_witness(spec: &str, input: &[u32]) -> Result<bool, CheckError> {
     let (spec, input) = (spec.to_string(), input.to_vec());
     on_big_stack(move || {
-        let mut t = parse_spec(&spec)?;
-        for &c in &input {
-            t = deriv(&t, c);
-            if term::is_empty(&t) {
-                return Ok(false);
-            }
-        }
-        Ok(t.nullable)
+        let t = parse_spec(&spec)?;
+        let world = world_for(&[&t]);
+        Ok(run_term(t, &world, &input))
     })
 }
 
@@ -218,7 +374,7 @@ mod tests {
 
     fn cert(a: &str, b: &str, classes: &str, pairs: &str) -> String {
         format!(
-            r#"{{"format":"rexact-cert","version":1,"alphabet":"test","universe":[[0,127]],"classes":{classes},"a":"{a}","b":"{b}","pairs":{pairs}}}"#
+            r#"{{"format":"rexact-cert","version":1,"alphabet":"test","universe":[[0,127]],"classes":{classes},"aux":[],"trackers":[],"start_ctx":null,"a":"{a}","b":"{b}","pairs":{pairs}}}"#
         )
     }
 
@@ -238,7 +394,7 @@ mod tests {
             "(* [61])",
             "(| e (. [61] (* [61])))",
             CLS,
-            r#"[["(* [61])","(| e (. [61] (* [61])))"]]"#,
+            r#"[["(* [61])","(| e (. [61] (* [61])))",null]]"#,
         );
         let info = check_certificate(&c).unwrap();
         assert_eq!((info.pairs, info.classes), (1, 2));
@@ -257,7 +413,7 @@ mod tests {
             "(. [61] (* [61]))",
             "(* [61])",
             CLS,
-            r#"[["(. [61] (* [61]))","(* [61])"]]"#,
+            r#"[["(. [61] (* [61]))","(* [61])",null]]"#,
         );
         let e = check_certificate(&c).unwrap_err();
         assert_eq!(e.code, "RX-E001");

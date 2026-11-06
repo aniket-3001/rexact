@@ -17,7 +17,7 @@
 use crate::charset::CharSet;
 use crate::limits::Budget;
 use crate::sha256::sha256_hex;
-use crate::term::{TermId, TermStore};
+use crate::term::{TermId, TermStore, NO_CTX};
 use rexact_syntax::error::ErrorCode;
 use std::collections::HashMap;
 
@@ -31,7 +31,9 @@ pub struct Dfa {
     /// (lo, hi, class) sorted by `lo`, for symbol-to-class lookup.
     lookup: Vec<(u32, u32, u32)>,
     states: Vec<TermId>,
-    index: HashMap<TermId, u32>,
+    /// Context of each state (matters only for context-dependent terms).
+    ctxs: Vec<u32>,
+    index: HashMap<(TermId, u32), u32>,
     trans: Vec<u32>,
     accepting: Vec<bool>,
     seen_terms: usize,
@@ -58,13 +60,19 @@ impl Dfa {
             classes,
             lookup,
             states: Vec::new(),
+            ctxs: Vec::new(),
             index: HashMap::new(),
             trans: Vec::new(),
             accepting: Vec::new(),
             seen_terms: store.len(),
             alphabet,
         };
-        d.intern_state(store, start, budget)?;
+        let ctx = if store.ctx_dep(start) {
+            store.ctx_start()
+        } else {
+            NO_CTX
+        };
+        d.intern_state(store, start, ctx, budget)?;
         Ok(d)
     }
 
@@ -81,9 +89,12 @@ impl Dfa {
         &mut self,
         store: &TermStore,
         t: TermId,
+        ctx: u32,
         budget: &mut Budget,
     ) -> Result<u32, ErrorCode> {
-        if let Some(&s) = self.index.get(&t) {
+        // Only context-dependent terms care what came before.
+        let ctx = if store.ctx_dep(t) { ctx } else { NO_CTX };
+        if let Some(&s) = self.index.get(&(t, ctx)) {
             return Ok(s);
         }
         budget.add_states(1)?;
@@ -91,10 +102,11 @@ impl Dfa {
         budget.check_time()?;
         let id = self.states.len() as u32;
         self.states.push(t);
-        self.index.insert(t, id);
+        self.ctxs.push(ctx);
+        self.index.insert((t, ctx), id);
         self.trans
             .extend(std::iter::repeat(UNSET).take(self.classes.len()));
-        self.accepting.push(store.nullable(t));
+        self.accepting.push(store.accepting(t, ctx));
         Ok(id)
     }
 
@@ -118,11 +130,17 @@ impl Dfa {
             return Ok(self.trans[slot]);
         }
         let rep = self.classes[class].smallest().unwrap_or(0);
-        let d = store.deriv(self.states[s as usize], rep);
+        let (term, ctx) = (self.states[s as usize], self.ctxs[s as usize]);
+        let d = store.deriv_in(term, rep, ctx);
+        let next_ctx = if store.ctx_dep(d) {
+            store.advance_ctx(ctx, rep)
+        } else {
+            NO_CTX
+        };
         let grown = store.len().saturating_sub(self.seen_terms) as u64;
         self.seen_terms = store.len();
         budget.add_memory(grown * TERM_BYTES)?;
-        let t = self.intern_state(store, d, budget)?;
+        let t = self.intern_state(store, d, next_ctx, budget)?;
         self.trans[slot] = t;
         Ok(t)
     }

@@ -20,19 +20,61 @@ pub enum K {
     Star(T),
     And(Vec<T>),
     Not(T),
+    /// Anchor or boundary; the optional sets are the word / line definitions.
+    Assert(char, Option<Ranges>, Option<Ranges>),
+    /// `(?=x)` / `(?!x)`.
+    Ahead(bool, T),
+    /// `(?<=x)` / `(?<!x)`; `x` is a context-free body.
+    Behind(bool, T),
 }
 
 pub struct N {
     pub k: K,
     /// Canonical text of the term; equal keys mean equal normalised terms.
     pub key: String,
+    /// Acceptance of the empty string, ignoring context (exact when `!dep`).
     pub nullable: bool,
+    /// Contains an assertion or lookaround.
+    pub dep: bool,
+    /// Contains a lookahead.
+    pub look: bool,
 }
 
 pub type T = Rc<N>;
 
 fn mk(k: K, key: String, nullable: bool) -> T {
-    Rc::new(N { k, key, nullable })
+    let dep = match &k {
+        K::Empty | K::Eps | K::Set(_) => false,
+        K::Cat(a, b) => a.dep || b.dep,
+        K::Alt(v) | K::And(v) => v.iter().any(|x| x.dep),
+        K::Star(x) | K::Not(x) => x.dep,
+        K::Assert(..) | K::Ahead(..) | K::Behind(..) => true,
+    };
+    let look = match &k {
+        K::Ahead(..) => true,
+        K::Empty | K::Eps | K::Set(_) | K::Assert(..) | K::Behind(..) => false,
+        K::Cat(a, b) => a.look || b.look,
+        K::Alt(v) | K::And(v) => v.iter().any(|x| x.look),
+        K::Star(x) | K::Not(x) => x.look,
+    };
+    Rc::new(N {
+        k,
+        key,
+        nullable,
+        dep,
+        look,
+    })
+}
+
+/// Can the term match a non-empty string? (Conservative: true when unsure.)
+pub fn may_consume(t: &T) -> bool {
+    match &t.k {
+        K::Empty | K::Eps | K::Assert(..) | K::Ahead(..) | K::Behind(..) => false,
+        K::Set(_) | K::And(_) | K::Not(_) => true,
+        K::Cat(a, b) => may_consume(a) || may_consume(b),
+        K::Alt(v) => v.iter().any(may_consume),
+        K::Star(x) => may_consume(x),
+    }
 }
 
 pub fn empty() -> T {
@@ -214,6 +256,7 @@ pub fn star(a: T) -> T {
     match &a.k {
         K::Empty | K::Eps => eps(),
         K::Star(_) => a,
+        _ if !may_consume(&a) => eps(),
         K::Alt(v) if v.iter().any(|x| matches!(x.k, K::Eps)) => {
             let rest: Vec<T> = v
                 .iter()
@@ -263,6 +306,222 @@ pub fn deriv(t: &T, c: u32) -> T {
         K::And(v) => and(v.iter().map(|x| deriv(x, c)).collect()),
         K::Star(x) => cat(deriv(x, c), t.clone()),
         K::Not(x) => not(deriv(x, c)),
+        K::Assert(..) | K::Ahead(..) | K::Behind(..) => empty(),
+    }
+}
+
+pub fn assert_t(k: char, w: Option<Ranges>, l: Option<Ranges>) -> T {
+    let show = |o: &Option<Ranges>| o.as_ref().map_or("_".to_string(), ranges_key);
+    let key = format!("(#{} {} {})", k, show(&w), show(&l));
+    mk(K::Assert(k, w, l), key, false)
+}
+pub fn ahead(neg: bool, b: T) -> T {
+    let key = format!("({} {})", if neg { "?!" } else { "?=" }, b.key);
+    mk(K::Ahead(neg, b), key, false)
+}
+pub fn behind(neg: bool, b: T) -> T {
+    let key = format!("({} {})", if neg { "<!" } else { "<=" }, b.key);
+    mk(K::Behind(neg, b), key, false)
+}
+
+// ----------------------------------------------------- context semantics
+
+/// The input consumed so far, as far as zero-width constructs can see it.
+#[derive(Clone)]
+pub struct Ctx {
+    pub start: bool,
+    /// Bit i: the previous character belongs to `World::aux[i]`.
+    pub bits: u64,
+    /// One state per tracker body: the derivative of `Sigma*` followed by the body.
+    pub tracks: Vec<T>,
+}
+
+impl Ctx {
+    pub fn key(&self) -> String {
+        let t: Vec<&str> = self.tracks.iter().map(|x| x.key.as_str()).collect();
+        format!("{}|{}|{}", self.start, self.bits, t.join(";"))
+    }
+}
+
+/// Definitions shared by a whole certificate.
+pub struct World {
+    pub universe: Ranges,
+    pub aux: Vec<Ranges>,
+    pub trackers: Vec<T>,
+}
+
+impl World {
+    fn aux_index(&self, r: &Ranges) -> Option<usize> {
+        self.aux.iter().position(|a| a == r)
+    }
+    fn tracker_index(&self, b: &T) -> Option<usize> {
+        self.trackers.iter().position(|t| t.key == b.key)
+    }
+    pub fn sigma_star(&self) -> T {
+        star(set(self.universe.clone()))
+    }
+    pub fn advance(&self, ctx: &Ctx, c: u32) -> Ctx {
+        let mut bits = 0u64;
+        for (i, a) in self.aux.iter().enumerate() {
+            if contains(a, c) {
+                bits |= 1 << i;
+            }
+        }
+        Ctx {
+            start: false,
+            bits,
+            tracks: ctx.tracks.iter().map(|t| deriv(t, c)).collect(),
+        }
+    }
+    /// Every assertion set and lookbehind body of `t` is declared in this world.
+    pub fn declares(&self, t: &T) -> bool {
+        match &t.k {
+            K::Assert(_, w, l) => [w, l]
+                .iter()
+                .all(|o| o.as_ref().map_or(true, |r| self.aux_index(r).is_some())),
+            K::Behind(_, b) => self.tracker_index(b).is_some(),
+            K::Ahead(_, x) | K::Star(x) | K::Not(x) => self.declares(x),
+            K::Cat(a, b) => self.declares(a) && self.declares(b),
+            K::Alt(v) | K::And(v) => v.iter().all(|x| self.declares(x)),
+            _ => true,
+        }
+    }
+
+    fn assert_holds(
+        &self,
+        k: char,
+        w: &Option<Ranges>,
+        l: &Option<Ranges>,
+        ctx: &Ctx,
+        next: Option<u32>,
+    ) -> bool {
+        let prev_in = |r: &Option<Ranges>| {
+            r.as_ref()
+                .and_then(|r| self.aux_index(r))
+                .is_some_and(|i| (ctx.bits >> i) & 1 == 1)
+        };
+        let next_in = |r: &Option<Ranges>| match (r, next) {
+            (Some(r), Some(c)) => contains(r, c),
+            _ => false,
+        };
+        match k {
+            'A' => ctx.start,
+            'z' => next.is_none(),
+            '^' => ctx.start || prev_in(l),
+            '$' => next.is_none() || next_in(l),
+            'b' => prev_in(w) != next_in(w),
+            'B' => prev_in(w) == next_in(w),
+            '<' => !prev_in(w) && next_in(w),
+            '>' => prev_in(w) && !next_in(w),
+            _ => false,
+        }
+    }
+
+    /// Does `t` accept the empty remainder here, given the next symbol (None = end)?
+    pub fn nullable_in(&self, t: &T, ctx: &Ctx, next: Option<u32>) -> bool {
+        if !t.dep {
+            return t.nullable;
+        }
+        match &t.k {
+            K::Cat(a, b) => self.nullable_in(a, ctx, next) && self.nullable_in(b, ctx, next),
+            K::Alt(v) => v.iter().any(|x| self.nullable_in(x, ctx, next)),
+            K::And(v) => v.iter().all(|x| self.nullable_in(x, ctx, next)),
+            K::Not(x) => !self.nullable_in(x, ctx, next),
+            K::Star(_) | K::Eps => true,
+            K::Assert(k, w, l) => self.assert_holds(*k, w, l, ctx, next),
+            K::Ahead(neg, b) => next.is_none() && (self.nullable_in(b, ctx, None) != *neg),
+            K::Behind(neg, b) => {
+                let holds = self
+                    .tracker_index(b)
+                    .and_then(|i| ctx.tracks.get(i))
+                    .is_some_and(|t| t.nullable);
+                holds != *neg
+            }
+            K::Empty | K::Set(_) => false,
+        }
+    }
+
+    pub fn accepting(&self, t: &T, ctx: &Ctx) -> bool {
+        self.nullable_in(t, ctx, None)
+    }
+
+    /// Derivative of `t` followed by `k`, by `c`, in context `ctx`.
+    pub fn dk(&self, t: &T, k: &T, c: u32, ctx: &Ctx, guard: &mut Vec<(String, String)>) -> T {
+        if !t.look && !k.look {
+            return self.plain(&cat(t.clone(), k.clone()), c, ctx);
+        }
+        let id = (t.key.clone(), k.key.clone());
+        if guard.contains(&id) {
+            return empty(); // zero-width cycle: least fixpoint
+        }
+        guard.push(id);
+        let e = eps();
+        let r = match &t.k {
+            K::Empty | K::Eps | K::Assert(..) | K::Behind(..) => empty(),
+            K::Set(s) => {
+                if contains(s, c) {
+                    k.clone()
+                } else {
+                    empty()
+                }
+            }
+            K::Cat(a, b) => {
+                let left = self.dk(a, &cat(b.clone(), k.clone()), c, ctx, guard);
+                if self.nullable_in(a, ctx, Some(c)) {
+                    alt(vec![left, self.dk(b, k, c, ctx, guard)])
+                } else {
+                    left
+                }
+            }
+            K::Alt(v) => alt(v.iter().map(|x| self.dk(x, k, c, ctx, guard)).collect()),
+            K::Star(x) => self.dk(x, &cat(t.clone(), k.clone()), c, ctx, guard),
+            K::And(v) => cat(
+                and(v.iter().map(|x| self.dk(x, &e, c, ctx, guard)).collect()),
+                k.clone(),
+            ),
+            K::Not(x) => cat(not(self.dk(x, &e, c, ctx, guard)), k.clone()),
+            K::Ahead(neg, body) => {
+                let reach = cat(body.clone(), self.sigma_star());
+                let d = self.dk(&reach, &e, c, ctx, guard);
+                let cond = if *neg { not(d) } else { d };
+                and(vec![cond, self.dk(k, &e, c, ctx, guard)])
+            }
+        };
+        guard.pop();
+        r
+    }
+
+    /// The textbook derivative for terms without lookahead.
+    fn plain(&self, t: &T, c: u32, ctx: &Ctx) -> T {
+        match &t.k {
+            K::Empty | K::Eps | K::Assert(..) | K::Behind(..) | K::Ahead(..) => empty(),
+            K::Set(s) => {
+                if contains(s, c) {
+                    eps()
+                } else {
+                    empty()
+                }
+            }
+            K::Cat(a, b) => {
+                let left = cat(self.plain(a, c, ctx), b.clone());
+                if self.nullable_in(a, ctx, Some(c)) {
+                    alt(vec![left, self.plain(b, c, ctx)])
+                } else {
+                    left
+                }
+            }
+            K::Alt(v) => alt(v.iter().map(|x| self.plain(x, c, ctx)).collect()),
+            K::And(v) => and(v.iter().map(|x| self.plain(x, c, ctx)).collect()),
+            K::Star(x) => cat(self.plain(x, c, ctx), t.clone()),
+            K::Not(x) => not(self.plain(x, c, ctx)),
+        }
+    }
+
+    pub fn derive(&self, t: &T, c: u32, ctx: &Ctx) -> T {
+        if !t.look {
+            return self.plain(t, c, ctx);
+        }
+        self.dk(t, &eps(), c, ctx, &mut Vec::new())
     }
 }
 
@@ -276,7 +535,12 @@ pub fn leaf_sets(t: &T, out: &mut Vec<Ranges>) {
             leaf_sets(b, out);
         }
         K::Alt(v) | K::And(v) => v.iter().for_each(|x| leaf_sets(x, out)),
-        K::Star(x) | K::Not(x) => leaf_sets(x, out),
+        K::Star(x) | K::Not(x) | K::Ahead(_, x) | K::Behind(_, x) => leaf_sets(x, out),
+        K::Assert(_, w, l) => {
+            for r in [w, l].into_iter().flatten() {
+                out.push(r.clone());
+            }
+        }
     }
 }
 
@@ -321,6 +585,41 @@ impl Parser<'_> {
         }
         Ok(v)
     }
+    fn opt_set(&mut self) -> Result<Option<Ranges>, CheckError> {
+        self.ws();
+        if self.b.get(self.i) == Some(&b'_') {
+            self.i += 1;
+            return Ok(None);
+        }
+        if self.b.get(self.i) != Some(&b'[') {
+            return Err(malformed("expected a set or '_'"));
+        }
+        self.i += 1;
+        let mut r = Vec::new();
+        loop {
+            let lo = self.hex()?;
+            let hi = if self.b.get(self.i) == Some(&b'-') {
+                self.i += 1;
+                self.hex()?
+            } else {
+                lo
+            };
+            if lo > hi {
+                return Err(malformed("reversed range in set"));
+            }
+            r.push((lo, hi));
+            match self.b.get(self.i) {
+                Some(b',') => self.i += 1,
+                Some(b']') => {
+                    self.i += 1;
+                    break;
+                }
+                _ => return Err(malformed("unterminated set")),
+            }
+        }
+        Ok(Some(norm_ranges(r)))
+    }
+
     fn term(&mut self) -> Result<T, CheckError> {
         self.ws();
         match self.b.get(self.i).copied() {
@@ -366,6 +665,43 @@ impl Parser<'_> {
                     .copied()
                     .ok_or_else(|| malformed("truncated term"))?;
                 self.i += 1;
+                if op == b'#' {
+                    let k = self
+                        .b
+                        .get(self.i)
+                        .copied()
+                        .ok_or_else(|| malformed("truncated assertion"))?
+                        as char;
+                    self.i += 1;
+                    let w = self.opt_set()?;
+                    let l = self.opt_set()?;
+                    self.ws();
+                    if self.b.get(self.i) != Some(&b')') {
+                        return Err(malformed("unterminated assertion"));
+                    }
+                    self.i += 1;
+                    if !"Az^$bB<>".contains(k) {
+                        return Err(malformed("unknown assertion"));
+                    }
+                    return Ok(assert_t(k, w, l));
+                }
+                let op = if op == b'?' || op == b'<' {
+                    let c2 = self
+                        .b
+                        .get(self.i)
+                        .copied()
+                        .ok_or_else(|| malformed("truncated look"))?;
+                    self.i += 1;
+                    match (op, c2) {
+                        (b'?', b'=') => b'a',
+                        (b'?', b'!') => b'n',
+                        (b'<', b'=') => b'b',
+                        (b'<', b'!') => b'c',
+                        _ => return Err(malformed("unknown group operator")),
+                    }
+                } else {
+                    op
+                };
                 let mut args = Vec::new();
                 loop {
                     self.ws();
@@ -388,6 +724,15 @@ impl Parser<'_> {
                     (b'&', n) if n >= 2 => Ok(and(args)),
                     (b'*', 1) => Ok(star(args.remove(0))),
                     (b'!', 1) => Ok(not(args.remove(0))),
+                    (b'a', 1) => Ok(ahead(false, args.remove(0))),
+                    (b'n', 1) => Ok(ahead(true, args.remove(0))),
+                    (b'b' | b'c', 1) => {
+                        let x = args.remove(0);
+                        if x.dep {
+                            return Err(malformed("lookbehind body must be context-free"));
+                        }
+                        Ok(behind(op == b'c', x))
+                    }
                     _ => Err(malformed("unknown operator or wrong arity")),
                 }
             }

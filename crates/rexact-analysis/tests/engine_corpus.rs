@@ -29,10 +29,9 @@ fn to_string(cps: &[u32]) -> String {
     cps.iter().map(|&c| char::from_u32(c).unwrap()).collect()
 }
 
-#[test]
-fn verdicts_agree_with_enumeration_by_real_engines() {
+fn check_file(name: &str) {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let text = std::fs::read_to_string(format!("{root}/corpus/equiv_pairs.tsv")).expect("corpus");
+    let text = std::fs::read_to_string(format!("{root}/corpus/{name}")).expect("corpus");
     let (mut eq, mut ne_in, mut ne_out) = (0, 0, 0);
     let mut cex_lines: Vec<String> = Vec::new();
     let mut failures: Vec<String> = Vec::new();
@@ -49,6 +48,10 @@ fn verdicts_agree_with_enumeration_by_real_engines() {
         let b = Pattern::parse(&pb, dialect, Flags::none()).unwrap();
         let r = match equiv(&a, &b, &Options::default()) {
             Ok(r) => r,
+            Err(e) if e.code() == "RX-U005" => {
+                // Deliberately unsupported (lookbehind containing anchors): rejected, never approximated.
+                continue;
+            }
             Err(e) => {
                 failures.push(format!("{label}: {e}"));
                 continue;
@@ -135,4 +138,14 @@ fn verdicts_agree_with_enumeration_by_real_engines() {
         Ok(out) => panic!("verify_cex.py failed: {}", String::from_utf8_lossy(&out.stderr)),
         Err(e) => eprintln!("SKIPPED python (not installed: {e}); counterexamples were checked by the independent checker only"),
     }
+}
+
+#[test]
+fn verdicts_agree_with_enumeration_by_real_engines() {
+    check_file("equiv_pairs.tsv");
+}
+
+#[test]
+fn anchored_and_lookaround_verdicts_agree_with_enumeration_by_real_engines() {
+    check_file("equiv_pairs_anchor.tsv");
 }

@@ -147,3 +147,8 @@ test = "single_character_semantics_match_go_and_rust_for_every_code_point"
 id = "pcre2-unsupported-codes"
 text = "PCRE2 backreferences, recursion, conditionals, atomic groups, possessive quantifiers, callouts and verbs each have their own rejection code."
 test = "pcre2_structure_and_unsupported_constructs"
+
+[[claim]]
+id = "anchored-equivalence-agrees-with-engines"
+text = "Equivalence verdicts for 2,652 pairs of anchored, word-boundary and lookaround patterns agree with exhaustive enumeration by Node RegExp and Python re; certificates are verified by the independent checker and counterexamples are re-confirmed by the real engines."
+test = "anchored_and_lookaround_verdicts_agree_with_enumeration_by_real_engines"

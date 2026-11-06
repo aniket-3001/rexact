@@ -14,9 +14,9 @@ use crate::alphabet::Alphabet;
 use crate::casefold::{CaseFold, CaseModel};
 use crate::charset::CharSet;
 use crate::limits::Budget;
-use crate::term::{TermId, TermStore};
+use crate::term::{AssertKind, TermId, TermStore};
 use rexact_syntax::ast::{
-    Class, ClassExpr, ClassItem, Node, NodeKind, PropKind, PropertyRef, SetOp, Shorthand,
+    Assertion, Class, ClassExpr, ClassItem, Node, NodeKind, PropKind, PropertyRef, SetOp, Shorthand,
 };
 use rexact_syntax::error::{ErrorCode, RexactError};
 use rexact_syntax::locate::locate;
@@ -150,17 +150,147 @@ impl Lower<'_> {
                 self.lower(node, f.union(delta.on).minus(delta.off))
             }
             NodeKind::Repeat { node, min, max, .. } => self.repeat(n, node, *min, *max, f),
-            NodeKind::Assert(_) => Err(self.fail(
-                ErrorCode::U007,
-                n,
-                "anchors and word boundaries are not yet supported (milestone M6)",
-            )),
-            NodeKind::Look { .. } => Err(self.fail(
-                ErrorCode::U007,
-                n,
-                "lookaround is not yet supported (milestone M6)",
-            )),
+            NodeKind::Assert(a) => self.assertion(*a, n, f),
+            NodeKind::Look {
+                ahead,
+                negate,
+                node,
+            } => {
+                let (body, cost) = self.lower(node, f)?;
+                let t = if *ahead {
+                    self.store.look_ahead(*negate, body)
+                } else {
+                    self.store.look_behind(*negate, body).ok_or_else(|| {
+                        self.fail(
+                            ErrorCode::U005,
+                            n,
+                            "lookbehind bodies must not contain anchors or lookaround, and at most 16 distinct lookbehinds are supported",
+                        )
+                    })?
+                };
+                Ok((t, cost))
+            }
         }
+    }
+
+    /// Characters that act as line terminators for `^` / `$` in multiline mode.
+    fn line_set(&self) -> CharSet {
+        if self.dialect == Dialect::Ecma {
+            CharSet::from_ranges([(10, 10), (13, 13), (0x2028, 0x2029)])
+        } else {
+            CharSet::single(10)
+        }
+    }
+
+    fn aux_fail(&self, n: &Node) -> RexactError {
+        self.fail(
+            ErrorCode::U005,
+            n,
+            "too many distinct word or line definitions in one analysis",
+        )
+    }
+
+    /// `$` outside multiline mode in Python and PCRE2: the end, or just before
+    /// a final newline, that is a lookahead for an optional newline and then the end.
+    fn dollar_before_final_newline(&mut self, n: &Node) -> Result<TermId, RexactError> {
+        let nl = self.store.class(&CharSet::single(10));
+        let opt_nl = self.store.opt(nl);
+        let end = self
+            .store
+            .assertion(AssertKind::TextEnd, None, None)
+            .ok_or_else(|| self.aux_fail(n))?;
+        let body = self.store.concat_all(&[opt_nl, end]);
+        Ok(self.store.look_ahead(false, body))
+    }
+
+    fn assertion(&mut self, a: Assertion, n: &Node, f: Flags) -> R {
+        let aux = |s: &Self| s.aux_fail(n);
+        let word = |s: &Self| -> Result<CharSet, RexactError> {
+            s.fit(s.shorthand(Shorthand::Word, f), n)
+        };
+        let line = self.line_set();
+        let multiline_dollar_like = matches!(self.dialect, Dialect::Python | Dialect::Pcre2);
+        let t = match a {
+            Assertion::TextStart => self
+                .store
+                .assertion(AssertKind::TextStart, None, None)
+                .ok_or_else(|| aux(self))?,
+            Assertion::TextEnd => self
+                .store
+                .assertion(AssertKind::TextEnd, None, None)
+                .ok_or_else(|| aux(self))?,
+            Assertion::LineStart if !f.m => self
+                .store
+                .assertion(AssertKind::TextStart, None, None)
+                .ok_or_else(|| aux(self))?,
+            Assertion::LineStart => {
+                let ls = self
+                    .store
+                    .assertion(AssertKind::LineStart, None, Some(&line))
+                    .ok_or_else(|| aux(self))?;
+                if self.dialect == Dialect::Pcre2 {
+                    // PCRE2: not after a newline that ends the subject.
+                    let start = self
+                        .store
+                        .assertion(AssertKind::TextStart, None, None)
+                        .ok_or_else(|| aux(self))?;
+                    let end = self
+                        .store
+                        .assertion(AssertKind::TextEnd, None, None)
+                        .ok_or_else(|| aux(self))?;
+                    let not_end = self.store.not(end);
+                    let inner = self.store.inter(&[ls, not_end]);
+                    self.store.union(&[start, inner])
+                } else {
+                    ls
+                }
+            }
+            Assertion::LineEnd if f.m => self
+                .store
+                .assertion(AssertKind::LineEnd, None, Some(&line))
+                .ok_or_else(|| aux(self))?,
+            Assertion::LineEnd if multiline_dollar_like => self.dollar_before_final_newline(n)?,
+            Assertion::LineEnd => self
+                .store
+                .assertion(AssertKind::TextEnd, None, None)
+                .ok_or_else(|| aux(self))?,
+            Assertion::TextEndOptionalNewline => self.dollar_before_final_newline(n)?,
+            Assertion::WordBoundary => self
+                .store
+                .assertion(AssertKind::WordBoundary, Some(&word(self)?), None)
+                .ok_or_else(|| aux(self))?,
+            Assertion::NotWordBoundary => {
+                let nwb = self
+                    .store
+                    .assertion(AssertKind::NotWordBoundary, Some(&word(self)?), None)
+                    .ok_or_else(|| aux(self))?;
+                if self.dialect == Dialect::Python {
+                    // Python (3.11) never matches \B on an empty input.
+                    let st = self
+                        .store
+                        .assertion(AssertKind::TextStart, None, None)
+                        .ok_or_else(|| aux(self))?;
+                    let en = self
+                        .store
+                        .assertion(AssertKind::TextEnd, None, None)
+                        .ok_or_else(|| aux(self))?;
+                    let both = self.store.concat_all(&[st, en]);
+                    let not_empty = self.store.not(both);
+                    self.store.inter(&[nwb, not_empty])
+                } else {
+                    nwb
+                }
+            }
+            Assertion::WordStart => self
+                .store
+                .assertion(AssertKind::WordStart, Some(&word(self)?), None)
+                .ok_or_else(|| aux(self))?,
+            Assertion::WordEnd => self
+                .store
+                .assertion(AssertKind::WordEnd, Some(&word(self)?), None)
+                .ok_or_else(|| aux(self))?,
+        };
+        Ok((t, 0))
     }
 
     fn literal(&mut self, c: u32, n: &Node, f: Flags) -> R {

@@ -155,6 +155,107 @@ CONFIGS = [("ecma", ""), ("ecma", "u"), ("ecma", "s"), ("ecma", "us"), ("python"
            ("pcre2", ""), ("pcre2", "s"), ("pcre2", "u"), ("pcre2", "us")]
 
 
+ANCHOR_PATTERNS = r"""
+^
+$
+^$
+^a
+a$
+^a$
+^a|b$
+(^a|b)c
+a(^b)?
+.^
+$.
+^.
+.$
+^.*$
+^a*$
+\b
+\B
+\ba
+a\b
+\Ba
+a\B
+\ba\b
+\bé
+é\b
+\w\b\w
+\b\w+\b
+\b\W
+\W\b
+\Ba\B
+^\n
+\n$
+^\n$
+.\n.
+(?m)^a$
+(?m)a$
+(?m)^$
+(?m)^.
+(?m).$
+(?-m)^a$
+\Aa
+a\z
+a\Z
+\Aa\z
+\A
+\z
+\Z
+a\Z\n
+\<a
+a\>
+\b{start}a
+\b{end}
+(?=a)a
+(?!a).
+(?=ab)a.
+a(?=b)
+a(?=b)b
+a(?!b)
+a(?!b).?
+(?=a)
+(?!a)
+(?=.)b
+(?<=a)b
+(?<!a)b
+(?<=a)
+(?<=ab)c
+(?<!ab)c
+(?<=a|bc)d
+(?<=a)(?<=a)b
+(?<!^)a
+(?<=^)a
+(?<=\b)a
+(?<!\w)a
+(a(?=b))*b
+(a(?=b))+b
+(?:a(?=b)|c)b
+(?:(?=a)|b)c
+(?:(?=a)|b)a
+(?=a|b)[ab]
+(?=(?=a)a)a
+(?!(?!a)).
+a(?=\n)
+a(?=\n?$)
+a(?=\n?\z)
+(?=.*b)a
+(?=.*b).*
+(?!.*b).*
+^(?=.*a)(?=.*b).*$
+^(?!.*ab).*$
+.*(?<=a)
+.*(?<!a)
+(?:^|b)a
+(?:a|$)
+(a|^)b
+""".strip("\n").split("\n")
+
+ANCHOR_CONFIGS = [("ecma", ""), ("ecma", "m"), ("ecma", "u"), ("python", "a"), ("python", "am"), ("python", ""),
+                  ("go", ""), ("go", "m"), ("rust", ""), ("rust", "m"), ("rust", "a"),
+                  ("pcre2", ""), ("pcre2", "m"), ("pcre2", "u"), ("pcre2", "um")]
+
+
 def strings(symbols, maxlen):
     out = [""]
     for n in range(1, maxlen + 1):
@@ -173,8 +274,9 @@ def to_hex_bytes(bits):
 JS = r"""
 const inp = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 let re;
-try { re = new RegExp('^(?:' + inp.p + ')$', inp.f); } catch (e) { process.stdout.write('null'); process.exit(0); }
-process.stdout.write(JSON.stringify(inp.strs.map(s => re.test(s) ? 1 : 0)));
+// Sticky match plus "no character follows": a full match even under the m flag.
+try { re = new RegExp('(?:' + inp.p + ')(?![\\s\\S])', inp.f + 'y'); } catch (e) { process.stdout.write('null'); process.exit(0); }
+process.stdout.write(JSON.stringify(inp.strs.map(s => { re.lastIndex = 0; return re.test(s) ? 1 : 0; })));
 """
 
 
@@ -203,10 +305,10 @@ def hexs(p):
 
 def main():
     rows = []
-    for name, pats in (("gen", PATTERNS), ("edge", EDGE_PATTERNS)):
+    for name, pats, configs in (("gen", PATTERNS, CONFIGS), ("edge", EDGE_PATTERNS, CONFIGS), ("gen", ANCHOR_PATTERNS, ANCHOR_CONFIGS)):
         symbols, maxlen = SETS[name]
         strs = strings(symbols, maxlen)
-        for dialect, flags in CONFIGS:
+        for dialect, flags in configs:
             for p in pats:
                 if dialect == "ecma":
                     bits = js_bits(p, flags, strs)

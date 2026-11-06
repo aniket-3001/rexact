@@ -105,7 +105,7 @@ fn matching_agrees_with_node_and_python_on_every_short_string() {
         };
         let mut lang = match Language::compile(&parsed, None, Mode::Full, &limits) {
             Ok(l) => l,
-            Err(e) if e.code() == "RX-U007" => {
+            Err(e) if e.code() == "RX-U007" || e.code() == "RX-U005" => {
                 skipped_u += 1;
                 continue;
             }
