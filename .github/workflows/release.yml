@@ -14,7 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with: { targets: wasm32-unknown-unknown }
+        with:
+          targets: wasm32-unknown-unknown
       - run: cargo build --release --locked -p rexact-cli
       - run: cargo build --release --locked -p rexact-wasm --target wasm32-unknown-unknown
       - shell: bash
@@ -24,13 +25,19 @@ jobs:
           cp target/wasm32-unknown-unknown/release/rexact_wasm.wasm dist/rexact-${{ matrix.name }}.wasm
           cd dist && (sha256sum * 2>/dev/null || shasum -a 256 *) > SHA256SUMS-${{ matrix.name }}.txt
       - uses: actions/upload-artifact@v4
-        with: { name: dist-${{ matrix.name }}, path: dist/* }
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist/*
   publish:
     needs: build
     runs-on: ubuntu-latest
-    permissions: { contents: write }
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with:
+          path: dist
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
-        with: { files: dist/* }
+        with:
+          files: dist/*

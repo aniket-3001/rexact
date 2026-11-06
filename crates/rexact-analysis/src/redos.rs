@@ -722,6 +722,32 @@ fn failing_suffix(m: &rexact_core::dfa::MinDfa, consumed: &[u32]) -> Option<Vec<
     None
 }
 
+/// R^2 of the least-squares line through `(x, y)`.
+fn r_squared(xy: &[(f64, f64)]) -> (f64, f64) {
+    let n = xy.len() as f64;
+    let (mx, my) = (
+        xy.iter().map(|p| p.0).sum::<f64>() / n,
+        xy.iter().map(|p| p.1).sum::<f64>() / n,
+    );
+    let sxx: f64 = xy.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    let syy: f64 = xy.iter().map(|p| (p.1 - my).powi(2)).sum();
+    let sxy: f64 = xy.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    if sxx == 0.0 || syy == 0.0 {
+        return (0.0, 0.0);
+    }
+    (sxy * sxy / (sxx * syy), sxy / sxx)
+}
+
+/// True when ln(steps) is closer to linear in n than in ln(n), and the
+/// log-log slope is too steep for a plausible polynomial (> 5).
+fn exponential_fits_better(pts: &[(f64, f64)]) -> bool {
+    let exp: Vec<(f64, f64)> = pts.iter().map(|p| (p.0, p.1.ln())).collect();
+    let pow: Vec<(f64, f64)> = pts.iter().map(|p| (p.0.ln(), p.1.ln())).collect();
+    let (r_exp, _) = r_squared(&exp);
+    let (r_pow, slope) = r_squared(&pow);
+    r_exp > r_pow && slope > 5.0
+}
+
 /// Fit a class to measured `(n, steps)` samples.
 fn classify_samples(samples: &[(usize, u64)], capped_early: bool) -> Class {
     let pts: Vec<(f64, f64)> = samples
@@ -743,7 +769,7 @@ fn classify_samples(samples: &[(usize, u64)], capped_early: bool) -> Class {
         .collect();
     let last = *exps.last().unwrap_or(&1.0);
     let rising = exps.windows(2).all(|w| w[1] > w[0] + 0.4);
-    if capped_early || (rising && exps.len() >= 2 && last > 3.5) {
+    if capped_early || (rising && exps.len() >= 2 && last > 3.5) || exponential_fits_better(&pts) {
         return Class::Exponential;
     }
     if last < 1.25 {
