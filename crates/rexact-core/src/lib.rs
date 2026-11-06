@@ -1,5 +1,20 @@
-//! Language engine: symbol classes, terms, derivatives, automata.
+//! Language engine: symbol classes, terms, derivatives, automata, matching.
 //!
-//! Design note: this milestone (M0) provides only the [`limits`] manager.
+//! Design note: pattern syntax trees are lowered to normalised extended
+//! regular-expression terms ([`term`]); a lazily explored derivative automaton
+//! ([`dfa`]) answers matching in linear time and minimises to a canonical form
+//! whose hash is the language fingerprint. Everything is bounded by
+//! [`limits`].
 
+pub mod alphabet;
+pub mod charset;
+pub mod dfa;
+pub mod language;
 pub mod limits;
+mod lower;
+pub mod sha256;
+pub mod term;
+
+pub use alphabet::Alphabet;
+pub use language::{fingerprint_term, Language, Mode};
+pub use limits::{Budget, Limits};

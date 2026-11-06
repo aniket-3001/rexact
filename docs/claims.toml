@@ -37,3 +37,43 @@ test = "rows_match_documentation_status_cells"
 id = "unsupported-constructs-have-codes"
 text = "Backreferences, atomic groups, possessive quantifiers and conditionals are rejected with their own error codes."
 test = "every_rejection_sample_yields_its_code"
+
+[[claim]]
+id = "matching-agrees-with-engines"
+text = "Matching agrees with Node RegExp and Python re on every string up to a short length over two alphabets, for 664 pattern/configuration rows, on both the lazy and the minimal automaton."
+test = "matching_agrees_with_node_and_python_on_every_short_string"
+
+[[claim]]
+id = "terms-agree-with-definitions"
+text = "Random extended terms (union, concatenation, star, intersection, complement) match exactly the strings their mathematical definition gives."
+test = "random_terms_agree_with_the_definition_of_each_operator"
+
+[[claim]]
+id = "algebraic-laws"
+text = "Idempotence, commutativity, associativity, De Morgan, absorption and distributivity hold as equal fingerprints."
+test = "algebraic_laws_hold_as_equal_fingerprints"
+
+[[claim]]
+id = "fingerprint-separates-languages"
+text = "Equal fingerprints never hide a difference on short strings, and every such difference changes the fingerprint."
+test = "fingerprints_separate_languages_exactly"
+
+[[claim]]
+id = "large-repetition-no-stack-overflow"
+text = "Counted repetition up to the default limit does not overflow the stack."
+test = "large_but_allowed_repetition_does_not_overflow_the_stack"
+
+[[claim]]
+id = "repetition-bounded"
+text = "Nested counted repetition such as (a{1000}){1000} is rejected with RX-L004 rather than expanded."
+test = "repetition_expansion_is_bounded"
+
+[[claim]]
+id = "ten-thousand-states-fast"
+text = "A 10,000-state minimal automaton is built in under 2 seconds in a release build."
+test = "ten_thousand_state_automaton_minimises_within_budget"
+
+[[claim]]
+id = "sha256-known-answers"
+text = "The SHA-256 implementation reproduces the FIPS 180-4 test vectors."
+test = "known_answers"
