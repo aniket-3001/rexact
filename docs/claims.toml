@@ -1,0 +1,19 @@
+# Claims registry (NFR-D01, RULE-14). Each documented behavioural claim names
+# the test that proves it. `scripts/claims.py` fails if the test is missing.
+# For numeric claims add `number` (must appear in `text`) and `asserts`
+# (the literal the test asserts); the script checks both agree.
+
+[[claim]]
+id = "catalogue-matches-docs"
+text = "The error catalogue in the program is identical to docs/07, in order, with the same exit codes."
+test = "matches_documentation_table"
+
+[[claim]]
+id = "limits-never-wrap"
+text = "Limit counters never overflow or wrap; overflow is reported as a limit breach."
+test = "overflow_is_a_breach_not_a_wrap"
+
+[[claim]]
+id = "first-limit-reported"
+text = "The first limit that stops a run is the one reported."
+test = "first_breach_wins"
