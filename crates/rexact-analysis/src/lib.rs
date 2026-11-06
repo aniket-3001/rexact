@@ -7,6 +7,7 @@
 
 pub mod decide;
 pub mod display;
+pub mod setexpr;
 pub mod witness;
 
 pub use decide::{
@@ -15,3 +16,4 @@ pub use decide::{
     Prepared, Relation, Side,
 };
 pub use display::Witness;
+pub use setexpr::{parse_set_expr, Expr, Source};

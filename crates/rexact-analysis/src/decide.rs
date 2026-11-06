@@ -12,12 +12,12 @@
 //! shortlex-smallest counterexample. A closed exploration is the certificate.
 
 use crate::display::Witness;
+use crate::setexpr::Source;
 use rexact_core::charset::{refine_all, CharSet};
 use rexact_core::limits::{Budget, Limits};
 use rexact_core::term::{TermId, TermStore};
-use rexact_core::{lower_into, Alphabet, Mode};
+use rexact_core::{Alphabet, Mode};
 use rexact_syntax::error::{ErrorCode, RexactError};
-use rexact_syntax::Pattern;
 use std::collections::HashMap;
 
 /// Memory charged per explored pair (two interned terms and a table slot).
@@ -106,13 +106,11 @@ pub struct Prepared {
     pub notes: Vec<String>,
 }
 
-/// Lower patterns into one store under a common alphabet.
-pub fn prepare(patterns: &[&Pattern], opt: &Options) -> Result<Prepared, RexactError> {
+/// Lower sources (patterns or set expressions) into one store under a common
+/// alphabet.
+pub fn prepare(patterns: &[&dyn Source], opt: &Options) -> Result<Prepared, RexactError> {
     let mut notes = Vec::new();
-    let defaults: Vec<Alphabet> = patterns
-        .iter()
-        .map(|p| Alphabet::default_for(p.dialect, p.flags))
-        .collect();
+    let defaults: Vec<Alphabet> = patterns.iter().flat_map(|p| p.alphabets()).collect();
     let alphabet = match opt.alphabet {
         Some(a) => a,
         None if defaults.windows(2).all(|w| w[0] == w[1]) => {
@@ -129,8 +127,8 @@ pub fn prepare(patterns: &[&Pattern], opt: &Options) -> Result<Prepared, RexactE
     let mut store = TermStore::new(alphabet.universe());
     let mut roots = Vec::with_capacity(patterns.len());
     for p in patterns {
-        roots.push(lower_into(&mut store, p, alphabet, opt.mode, &opt.limits)?);
-        notes.extend(p.notes.iter().cloned());
+        roots.push(p.lower(&mut store, alphabet, opt.mode, &opt.limits)?);
+        notes.extend(p.notes());
     }
     if opt.mode == Mode::Search {
         notes.push(
@@ -287,8 +285,8 @@ pub fn verify_outcome(
 }
 
 fn two_sided(
-    a: &Pattern,
-    b: &Pattern,
+    a: &dyn Source,
+    b: &dyn Source,
     opt: &Options,
     combine: impl FnOnce(&mut TermStore, TermId, TermId) -> (TermId, TermId),
 ) -> Result<EquivResult, RexactError> {
@@ -305,7 +303,7 @@ fn two_sided(
 }
 
 /// `equiv A B`: are the languages equal?
-pub fn equiv(a: &Pattern, b: &Pattern, opt: &Options) -> Result<EquivResult, RexactError> {
+pub fn equiv(a: &dyn Source, b: &dyn Source, opt: &Options) -> Result<EquivResult, RexactError> {
     two_sided(a, b, opt, |_, x, y| (x, y))
 }
 
@@ -354,7 +352,7 @@ fn decision(prep: Prepared, d: Decision, opt: &Options) -> DecisionResult {
 }
 
 /// `empty A`: does A match nothing? On failure the witness is a shortest match.
-pub fn empty(a: &Pattern, opt: &Options) -> Result<DecisionResult, RexactError> {
+pub fn empty(a: &dyn Source, opt: &Options) -> Result<DecisionResult, RexactError> {
     let mut prep = prepare(&[a], opt)?;
     let t = prep.roots[0];
     let d = emptiness_of(&mut prep, t, opt)?;
@@ -363,7 +361,7 @@ pub fn empty(a: &Pattern, opt: &Options) -> Result<DecisionResult, RexactError> 
 
 /// `universal A`: does A match every string? On failure the witness is a
 /// shortest string that A does not match.
-pub fn universal(a: &Pattern, opt: &Options) -> Result<DecisionResult, RexactError> {
+pub fn universal(a: &dyn Source, opt: &Options) -> Result<DecisionResult, RexactError> {
     let mut prep = prepare(&[a], opt)?;
     let n = prep.store.not(prep.roots[0]);
     let d = emptiness_of(&mut prep, n, opt)?;
@@ -372,7 +370,11 @@ pub fn universal(a: &Pattern, opt: &Options) -> Result<DecisionResult, RexactErr
 
 /// `subset A B`: is every match of A also a match of B? The witness is a
 /// shortest string in A but not in B.
-pub fn subset(a: &Pattern, b: &Pattern, opt: &Options) -> Result<DecisionResult, RexactError> {
+pub fn subset(
+    a: &dyn Source,
+    b: &dyn Source,
+    opt: &Options,
+) -> Result<DecisionResult, RexactError> {
     let mut prep = prepare(&[a, b], opt)?;
     let nb = prep.store.not(prep.roots[1]);
     let t = prep.store.inter(&[prep.roots[0], nb]);
@@ -382,7 +384,11 @@ pub fn subset(a: &Pattern, b: &Pattern, opt: &Options) -> Result<DecisionResult,
 
 /// `disjoint A B`: do A and B share no string? The witness is a shortest
 /// common string.
-pub fn disjoint(a: &Pattern, b: &Pattern, opt: &Options) -> Result<DecisionResult, RexactError> {
+pub fn disjoint(
+    a: &dyn Source,
+    b: &dyn Source,
+    opt: &Options,
+) -> Result<DecisionResult, RexactError> {
     let mut prep = prepare(&[a, b], opt)?;
     let t = prep.store.inter(&[prep.roots[0], prep.roots[1]]);
     let d = emptiness_of(&mut prep, t, opt)?;
@@ -427,7 +433,7 @@ pub struct Comparison {
 }
 
 /// `compare A B`.
-pub fn compare(a: &Pattern, b: &Pattern, opt: &Options) -> Result<Comparison, RexactError> {
+pub fn compare(a: &dyn Source, b: &dyn Source, opt: &Options) -> Result<Comparison, RexactError> {
     let mut prep = prepare(&[a, b], opt)?;
     let (x, y) = (prep.roots[0], prep.roots[1]);
     let (nx, ny) = (prep.store.not(x), prep.store.not(y));

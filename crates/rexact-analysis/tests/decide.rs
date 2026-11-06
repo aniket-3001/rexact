@@ -2,7 +2,12 @@
 //! Expected values are hand-derived or come from the mathematical definition
 //! of the operators (RULE-13).
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::needless_range_loop
+)]
 
 use rexact_analysis::witness::{k_shortest, near_miss, random, shortest};
 use rexact_analysis::{

@@ -53,6 +53,9 @@ impl Witness {
 
     /// `U+0061 U+0062 ...` (or `0x61 ...` for bytes).
     pub fn code_points(&self) -> String {
+        if self.symbols.is_empty() {
+            return "(empty string)".to_string();
+        }
         let prefix = if self.alphabet == Alphabet::Bytes {
             "0x"
         } else {
