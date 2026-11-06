@@ -176,10 +176,18 @@ name = "rexact-core"
 version = "0.1.0"
 dependencies = [
  "rexact-syntax",
+ "rexact-unicode",
 ]
 
 [[package]]
 name = "rexact-syntax"
+version = "0.1.0"
+dependencies = [
+ "rexact-unicode",
+]
+
+[[package]]
+name = "rexact-unicode"
 version = "0.1.0"
 
 [[package]]

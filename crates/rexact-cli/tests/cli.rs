@@ -279,36 +279,64 @@ fn patterns_from_stdin_and_files_and_literals() {
     let at = format!("@{}", f.display());
     assert_eq!(rexact(&["equiv", &at, "[ab]"]).code, 0);
     assert_eq!(rexact(&["equiv", "/a|b/", "/[ab]/", "--literal"]).code, 0);
-    // `i` needs case-folding tables (M5): rejected loudly, not approximated.
+    // Case-insensitivity applies to one side only here, so the languages differ.
     assert_eq!(
         rexact(&["equiv", "/[a-b]/gi", "/[ab]/", "--literal"]).code,
-        4
+        1
+    );
+    assert_eq!(
+        rexact(&["equiv", "/[a-b]/gi", "/[ab]/i", "--literal"]).code,
+        0
     );
     std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
-fn per_side_dialects_and_flags() {
-    // Python \d needs Unicode tables (not modelled yet) => explicit, honest rejection.
-    let o = rexact(&["equiv", "\\d+", "[0-9]+", "--dialect-b", "python"]);
-    assert_eq!(
-        o.code, 0,
-        "ECMAScript on both sides here? {}{}",
-        o.stdout, o.stderr
-    );
+fn ac07_python_digits_are_unicode_unless_ascii_flag() {
+    // Python \d is Unicode: it differs from [0-9] with a non-ASCII digit as the witness.
     let o = rexact(&[
         "equiv",
-        "\\d+",
-        "\\d+",
-        "--dialect-b",
+        r"\d+",
+        "[0-9]+",
+        "--dialect-a",
         "python",
-        "--flags-b",
+        "--dialect-b",
+        "ecma",
+    ]);
+    assert_eq!(o.code, 1, "{}{}", o.stdout, o.stderr);
+    assert!(o.stdout.contains("U+0660"), "{}", o.stdout); // ARABIC-INDIC DIGIT ZERO is the smallest
+                                                          // With the ASCII flag on the Python side they are equal.
+    let o = rexact(&[
+        "equiv",
+        r"\d+",
+        "[0-9]+",
+        "--dialect-a",
+        "python",
+        "--dialect-b",
+        "ecma",
+        "--flags-a",
         "a",
     ]);
     assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
-    let o = rexact(&["equiv", "\\d+", "\\d+", "--dialect-b", "python"]);
-    assert_eq!(o.code, 4);
-    assert!(o.stderr.contains("RX-U007"));
+    // ECMAScript \d is ASCII on both sides.
+    assert_eq!(rexact(&["equiv", r"\d+", "[0-9]+"]).code, 0);
+}
+
+#[test]
+fn case_insensitive_and_property_options() {
+    let o = rexact(&["equiv", "[a-z]", "[a-zA-Z]", "-f", "i"]);
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    // Kelvin sign: ECMAScript /iu folds it to k, legacy mode does not.
+    assert_eq!(rexact(&["equiv", "k", "[kKK]", "-f", "iu"]).code, 0);
+    assert_eq!(rexact(&["equiv", "k", "[kKK]", "-f", "i"]).code, 1);
+    assert_eq!(rexact(&["equiv", r"\p{Lu}", "[A-Z]", "-f", "u"]).code, 1);
+    assert_eq!(
+        rexact(&["equiv", r"\p{Nd}", r"\p{Decimal_Number}", "-f", "u"]).code,
+        0
+    );
+    let o = rexact(&["equiv", r"\p{Foo}", "a", "-f", "u"]);
+    assert_eq!(o.code, 3);
+    assert!(o.stderr.contains("RX-P008"), "{}", o.stderr);
 }
 
 #[test]

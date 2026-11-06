@@ -14,7 +14,7 @@ Dialect columns: **ES** ECMAScript · **PY** Python · **GO** Go/RE2 · **RS** R
 | Class escapes `\d \D \w \W \s \S` | S | S | S | S | S | Meaning differs per dialect and alphabet mode |
 | POSIX classes `[[:alpha:]]` | – | – | S | S | S | |
 | Class set operations (`&&`, `--`, `~~`) | – | – | – | S | – | |
-| Unicode properties `\p{…}`, `\P{…}` | R | R | S | S | S | ES requires the Unicode flag; PY via the Unicode-aware subset defined by the dialect |
+| Unicode properties `\p{…}`, `\P{…}` | R | – | S | S | S | ES requires the Unicode flag and exact names; Python `re` has no `\p` and rejects it (`RX-P004`) |
 | Unicode code point escapes beyond the BMP | R | S | S | S | S | ES requires the Unicode flag |
 
 ## 2. Quantifiers

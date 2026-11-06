@@ -12,7 +12,7 @@ Each scenario is executable. "Check" lines are asserted by tests.
 | AC-04 | `rexact equiv '[ab]{2,3}' '[ab][ab][ab]?'` | `EQUIVALENT` |
 | AC-05 | `rexact compare 'a*' 'a+'` | A contains B strictly; witness for A only is the empty string; no B-only region |
 | AC-06 | `rexact empty '(a&!a)'` using set expressions | Language empty, proven |
-| AC-07 | `rexact equiv '\d+' '[0-9]+' --dialect-a ecma --dialect-b python` | `NOT EQUIVALENT` in Unicode mode (Python's `\d` is Unicode); counterexample is a non-ASCII digit; with `--flags a` on the Python side, `EQUIVALENT` |
+| AC-07 | `rexact equiv '\d+' '[0-9]+' --dialect-a python --dialect-b ecma` | `NOT EQUIVALENT` in Unicode mode (Python's `\d` is Unicode); counterexample is a non-ASCII digit; with `--flags-a a` on the Python side, `EQUIVALENT` |
 | AC-08 | Pattern pair whose exploration exceeds `--limit-states 10` | Verdict `UNKNOWN`, exit 2, error `RX-L001` shown with remedy |
 | AC-09 | Any `EQUIVALENT` result with a modified certificate | `check-cert` rejects it with `RX-E001`, exit 5 |
 

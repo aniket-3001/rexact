@@ -366,9 +366,8 @@ fn unmodelled_features_are_rejected_not_approximated() {
         (Dialect::Ecma, "", "a$"),
         (Dialect::Ecma, "", "\\ba"),
         (Dialect::Ecma, "", "(?=a)a"),
-        (Dialect::Ecma, "i", "a"),
-        (Dialect::Python, "", "\\d"),
-        (Dialect::Python, "i", "a"),
+        (Dialect::Python, "", "\\Aa"),
+        (Dialect::Python, "", "(?<=a)b"),
     ] {
         let e = compile(d, fl, p).unwrap_or_else(|| panic!("{p} should be rejected"));
         assert_eq!(e.code(), "RX-U007", "{p}");

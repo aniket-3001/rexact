@@ -10,3 +10,5 @@ workspace = true
 
 [dependencies]
 rexact-syntax = { path = "../rexact-syntax" }
+rexact-unicode = { path = "../rexact-unicode" }
+

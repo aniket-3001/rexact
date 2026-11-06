@@ -112,3 +112,23 @@ test = "ac13_random_is_seeded_accepted_and_uniform"
 id = "k-shortest-shortlex"
 text = "k-shortest witnesses are returned in strict shortlex order."
 test = "ac10_ac11_shortest_and_k_shortest_are_shortlex"
+
+[[claim]]
+id = "charset-semantics-every-code-point"
+text = "For 430 one-character patterns (shorthands, Unicode properties, case-insensitive literals and classes) the set of matched code points equals Node RegExp's and Python re's for every code point assigned in Unicode 14.0, apart from listed Unicode-version differences."
+test = "single_character_semantics_match_node_and_python_for_every_code_point"
+
+[[claim]]
+id = "unicode-categories-partition"
+text = "The generated general-category tables partition the whole code space exactly once."
+test = "general_categories_partition_the_code_space"
+
+[[claim]]
+id = "es-property-escapes-parse"
+text = "ECMAScript property escapes accept exact Unicode names and values, reject unknown ones with RX-P008 and suggestions, and are an identity escape without the Unicode flag."
+test = "es_unicode_property_escapes"
+
+[[claim]]
+id = "python-digits-unicode-unless-ascii"
+text = "Python \\d is Unicode (a non-ASCII digit distinguishes it from [0-9]) unless the ASCII flag is given."
+test = "ac07_python_digits_are_unicode_unless_ascii_flag"

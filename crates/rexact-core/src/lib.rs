@@ -7,6 +7,7 @@
 //! [`limits`].
 
 pub mod alphabet;
+pub mod casefold;
 pub mod charset;
 pub mod dfa;
 pub mod language;

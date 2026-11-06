@@ -45,9 +45,36 @@ impl Shorthand {
     }
 }
 
+/// Which Unicode property family a `\p{...}` refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropKind {
+    /// General category (name is the canonical short name, e.g. `Lu`, or a group such as `L`).
+    GeneralCategory,
+    /// Script (canonical long name).
+    Script,
+    /// Script extensions (canonical long name).
+    ScriptExtensions,
+    /// Binary property (canonical long name).
+    Binary,
+}
+
+/// A resolved `\p{...}` / `\P{...}` reference: the name is already validated
+/// against the pinned Unicode data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PropertyRef {
+    /// `\P{...}` or `\p{^...}`.
+    pub negated: bool,
+    /// Property family.
+    pub kind: PropKind,
+    /// Canonical name within the family.
+    pub name: &'static str,
+}
+
 /// One member of a character class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassItem {
+    /// A Unicode property.
+    Property(PropertyRef),
     /// Inclusive range of code points (a single character has `lo == hi`).
     Range(u32, u32),
     /// A shorthand such as `\d`.
@@ -173,6 +200,13 @@ impl fmt::Display for Node {
                         ClassItem::Range(a, b) if a == b => write!(f, "{a:X}")?,
                         ClassItem::Range(a, b) => write!(f, "{a:X}-{b:X}")?,
                         ClassItem::Shorthand(s) => write!(f, "\\{}", s.letter())?,
+                        ClassItem::Property(p) => write!(
+                            f,
+                            "\\{}{{{:?}:{}}}",
+                            if p.negated { "P" } else { "p" },
+                            p.kind,
+                            p.name
+                        )?,
                     }
                 }
                 write!(f, "]")

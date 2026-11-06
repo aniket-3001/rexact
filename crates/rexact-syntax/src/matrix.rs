@@ -38,7 +38,7 @@ pub const MATRIX: &[MatrixRow] = &[
     row("class-set-ops", ["–", "–", "–", "S", "–"], None),
     row(
         "unicode-properties",
-        ["R", "R", "S", "S", "S"],
+        ["R", "–", "S", "S", "S"],
         Some(ErrorCode::U007),
     ),
     row("astral-escapes", ["R", "S", "S", "S", "S"], None),

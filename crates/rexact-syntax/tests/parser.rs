@@ -152,7 +152,6 @@ fn es_unicode_mode_is_strict() {
 fn es_unsupported_constructs_have_their_own_codes() {
     assert_eq!(es_bad("(a)\\1"), (ErrorCode::U001, 1, 4)); // AC-35
     assert_eq!(es_bad("(?<n>a)\\k<n>"), (ErrorCode::U001, 1, 8));
-    assert_eq!(esu_bad("\\p{L}"), (ErrorCode::U007, 1, 1));
 }
 
 // ----------------------------------------------------------------- Python
@@ -361,4 +360,36 @@ fn group_counts_and_names() {
     let p = Pattern::parse("(a)(?:b)(?<x>c)", Dialect::Ecma, Flags::none()).expect("parse");
     assert_eq!(p.group_count, 2);
     assert_eq!(p.group_names, vec!["x".to_string()]);
+}
+
+#[test]
+fn es_unicode_property_escapes() {
+    assert_eq!(esu("\\p{L}"), "[\\p{GeneralCategory:L}]");
+    assert_eq!(esu("\\P{Lu}"), "[\\P{GeneralCategory:Lu}]");
+    assert_eq!(esu("\\p{Letter}"), "[\\p{GeneralCategory:L}]");
+    assert_eq!(esu("\\p{Script=Greek}"), "[\\p{Script:Greek}]");
+    assert_eq!(esu("\\p{sc=Grek}"), "[\\p{Script:Greek}]");
+    assert_eq!(esu("\\p{scx=Greek}"), "[\\p{ScriptExtensions:Greek}]");
+    assert_eq!(esu("\\p{Alpha}"), "[\\p{Binary:Alphabetic}]");
+    assert_eq!(esu("[\\p{L}\\d]"), "[\\p{GeneralCategory:L} \\d]");
+    // Names are exact and case-sensitive; lone script names are not allowed.
+    for bad in [
+        "\\p{Greek}",
+        "\\p{lu}",
+        "\\p{Foo}",
+        "\\p{Script=Foo}",
+        "\\p{Foo=Bar}",
+    ] {
+        assert_eq!(esu_bad(bad).0, ErrorCode::P008, "{bad}");
+    }
+    for bad in ["\\p", "\\p{L", "\\pL"] {
+        assert_eq!(esu_bad(bad).0, ErrorCode::P004, "{bad}");
+    }
+    // Without the Unicode flag `\p` is an identity escape for the letter p.
+    assert_eq!(es("\\p"), "p");
+    // The error carries suggestions.
+    let e = Pattern::parse("\\p{Greeek}", Dialect::Ecma, fl(Dialect::Ecma, "u")).unwrap_err();
+    assert!(e.detail.unwrap().contains("did you mean"));
+    // Python has no \p at all.
+    assert_eq!(py_bad("\\p{L}").0, ErrorCode::P004);
 }

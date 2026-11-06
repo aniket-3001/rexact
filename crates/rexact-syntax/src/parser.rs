@@ -13,6 +13,7 @@ use crate::dialect::Dialect;
 use crate::error::{ErrorCode, RexactError};
 use crate::flags::Flags;
 use crate::locate::locate;
+use rexact_unicode as uni;
 
 /// Bounds enforced while parsing (RULE-08).
 #[derive(Debug, Clone)]
@@ -219,12 +220,24 @@ fn scan_groups(chars: &[char], d: Dialect, verbose: bool) -> (u32, bool) {
 enum Esc {
     Char(u32),
     Short(Shorthand),
+    Prop(PropertyRef),
     Assert(Assertion),
 }
 
 enum ClassAtom {
     Ch(u32),
     Sh(Shorthand),
+    Prop(PropertyRef),
+}
+
+impl ClassAtom {
+    fn item(self) -> ClassItem {
+        match self {
+            ClassAtom::Ch(c) => ClassItem::Range(c, c),
+            ClassAtom::Sh(s) => ClassItem::Shorthand(s),
+            ClassAtom::Prop(p) => ClassItem::Property(p),
+        }
+    }
 }
 
 struct Parser<'a> {
@@ -501,6 +514,13 @@ impl Parser<'_> {
                         }),
                         true,
                     ),
+                    Esc::Prop(p) => (
+                        NodeKind::Class(Class {
+                            negated: false,
+                            items: vec![ClassItem::Property(p)],
+                        }),
+                        true,
+                    ),
                     Esc::Assert(a) => (NodeKind::Assert(a), false),
                 };
                 Ok((Some(mk(kind, start, self.pos)), q))
@@ -763,6 +783,7 @@ impl Parser<'_> {
             Some('\\') => Ok(match self.escape(true)? {
                 Esc::Char(c) => ClassAtom::Ch(c),
                 Esc::Short(s) => ClassAtom::Sh(s),
+                Esc::Prop(p) => ClassAtom::Prop(p),
                 // `escape(true)` never returns assertions; keep the match total anyway.
                 Esc::Assert(_) => return err(ErrorCode::X001, self.pos, "assertion inside class"),
             }),
@@ -811,18 +832,12 @@ impl Parser<'_> {
                             );
                         }
                         for x in [a, ClassAtom::Ch('-' as u32), b] {
-                            items.push(match x {
-                                ClassAtom::Ch(c) => ClassItem::Range(c, c),
-                                ClassAtom::Sh(s) => ClassItem::Shorthand(s),
-                            });
+                            items.push(x.item());
                         }
                     }
                 }
             } else {
-                items.push(match a {
-                    ClassAtom::Ch(c) => ClassItem::Range(c, c),
-                    ClassAtom::Sh(s) => ClassItem::Shorthand(s),
-                });
+                items.push(a.item());
             }
         }
         Ok(mk(
@@ -920,13 +935,7 @@ impl Parser<'_> {
                 None => 'x' as u32,
             },
             'u' => return self.es_unicode_escape(bs),
-            'p' | 'P' if u => {
-                return err(
-                    ErrorCode::U007,
-                    bs,
-                    "Unicode property escapes are not yet supported",
-                )
-            }
+            'p' | 'P' if u => return self.es_property(c == 'P', bs),
             '-' if in_class && u => '-' as u32,
             _ if u => {
                 if "^$\\.*+?()[]{}|/".contains(c) {
@@ -940,6 +949,72 @@ impl Parser<'_> {
                 }
             }
             _ => c as u32,
+        }))
+    }
+
+    /// ECMAScript `\p{Name}` / `\p{Name=Value}` (Unicode mode only): exact,
+    /// case-sensitive names from the Unicode property alias files.
+    fn es_property(&mut self, negated: bool, bs: usize) -> R<Esc> {
+        if self.peek() != Some('{') {
+            return err(
+                ErrorCode::P004,
+                bs,
+                "\\p must be followed by {Name} in Unicode mode",
+            );
+        }
+        let start = self.pos + 1;
+        let mut i = start;
+        while self
+            .chars
+            .get(i)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '=')
+        {
+            i += 1;
+        }
+        if self.chars.get(i) != Some(&'}') {
+            return err(ErrorCode::P004, bs, "malformed \\p{...} escape");
+        }
+        let body: String = self.chars[start..i].iter().collect();
+        self.pos = i + 1;
+        let unknown = |what: &str| {
+            let hint = uni::suggest(what);
+            let tail = if hint.is_empty() {
+                String::new()
+            } else {
+                format!("; did you mean: {}", hint.join(", "))
+            };
+            PErr::new(
+                ErrorCode::P008,
+                bs,
+                &format!("unknown Unicode property or value '{what}'{tail}"),
+            )
+        };
+        let (kind, name) = match body.split_once('=') {
+            None => match uni::gc_canonical(&body) {
+                Some(n) => (PropKind::GeneralCategory, n),
+                None => match uni::binary_canonical(&body) {
+                    Some(n) => (PropKind::Binary, n),
+                    None => return Err(unknown(&body)),
+                },
+            },
+            Some(("General_Category" | "gc", v)) => (
+                PropKind::GeneralCategory,
+                uni::gc_canonical(v).ok_or_else(|| unknown(v))?,
+            ),
+            Some(("Script" | "sc", v)) => (
+                PropKind::Script,
+                uni::script_canonical(v).ok_or_else(|| unknown(v))?,
+            ),
+            Some(("Script_Extensions" | "scx", v)) => (
+                PropKind::ScriptExtensions,
+                uni::script_canonical(v).ok_or_else(|| unknown(v))?,
+            ),
+            Some((n, _)) => return Err(unknown(n)),
+        };
+        Ok(Esc::Prop(PropertyRef {
+            negated,
+            kind,
+            name,
         }))
     }
 
