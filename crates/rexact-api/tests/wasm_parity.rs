@@ -58,6 +58,10 @@ fn wasm_and_native_agree_byte_for_byte() {
     ] {
         reqs.push(serde_json::json!({"fn": "redos", "a": p}).to_string());
         reqs.push(serde_json::json!({"fn": "lint", "a": p}).to_string());
+        for f in ["dialects", "explain", "automaton"] {
+            reqs.push(serde_json::json!({"fn": f, "a": p}).to_string());
+        }
+        reqs.push(serde_json::json!({"fn": "trace", "a": p, "input": "aab"}).to_string());
     }
     reqs.push("not json".into());
     let mut child = Command::new("node")

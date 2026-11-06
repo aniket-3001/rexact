@@ -137,7 +137,67 @@ fn run(req: &Value) -> Result<Value, RexactError> {
             v["findings"] = json!(n);
             Ok(v)
         }
-        _ => Ok(bad("unknown function; valid: equiv, compare, redos, lint")),
+        "dialects" => {
+            let r = rexact_analysis::dialects::dialects(
+                req["a"].as_str().unwrap_or(""),
+                req["flags"].as_str().unwrap_or(""),
+                &opt,
+            );
+            let any = !r.divergences.is_empty();
+            let mut v = head(
+                if any { "refuted" } else if r.unknown.is_empty() { "proven" } else { "unknown" },
+                if any { "DIVERGENT" } else if r.unknown.is_empty() { "CONSISTENT" } else { "UNKNOWN" },
+            );
+            v["groups"] = json!(r.groups);
+            v["divergences"] = json!(r
+                .divergences
+                .iter()
+                .map(|d| {
+                    let w = Witness::new(d.input.chars().map(|c| c as u32).collect(), rexact_core::Alphabet::Unicode);
+                    json!({"a": d.a, "b": d.b, "input": w.escaped(), "accepted_by_a": d.accepted_by_a, "cause": d.cause})
+                })
+                .collect::<Vec<_>>());
+            v["rejected"] = json!(r.rejected.iter().map(|x| json!({"label": x.label, "code": x.code})).collect::<Vec<_>>());
+            Ok(v)
+        }
+        "explain" => {
+            let a = pat(req, "a")?;
+            let e = rexact_analysis::explain::explain(&a, &opt)?;
+            let mut v = head("proven", "EXPLAINED");
+            v["summary"] = json!(e.summary);
+            v["tokens"] = json!(e.tokens.iter().map(|t| json!({"text": t.text, "meaning": t.meaning, "depth": t.depth})).collect::<Vec<_>>());
+            v["min_states"] = json!(e.min_states);
+            v["classes"] = json!(e.classes);
+            Ok(v)
+        }
+        "trace" => {
+            let a = pat(req, "a")?;
+            let t = rexact_analysis::explain::trace(&a, req["input"].as_str().unwrap_or(""), &opt)?;
+            let mut v = head(if t.accepted { "proven" } else { "refuted" }, if t.accepted { "ACCEPTED" } else { "REJECTED" });
+            v["input"] = json!(t.input.escaped());
+            v["failed_at"] = json!(t.failed_at);
+            v["steps"] = json!(t.steps.iter().map(|s| json!({
+                "symbol": Witness::new(vec![s.symbol], t.alphabet).escaped(),
+                "residual": s.residual, "dead": s.dead, "accepting": s.accepting})).collect::<Vec<_>>());
+            Ok(v)
+        }
+        "automaton" => {
+            let a = pat(req, "a")?;
+            let mut lang = rexact_core::Language::compile(&a, opt.alphabet, mode, &opt.limits)?;
+            let m = lang.minimal()?;
+            let fmt = match req["format"].as_str() {
+                Some("mermaid") => rexact_analysis::explain::Export::Mermaid,
+                Some("dot") => rexact_analysis::explain::Export::Dot,
+                _ => rexact_analysis::explain::Export::Svg,
+            };
+            let (text, note) = rexact_analysis::explain::export(&m, fmt, 40);
+            let mut v = head("proven", "EXPORTED");
+            v["content"] = json!(text);
+            v["states"] = json!(m.num_states());
+            v["truncated"] = json!(note);
+            Ok(v)
+        }
+        _ => Ok(bad("unknown function; valid: equiv, compare, redos, lint, dialects, explain, trace, automaton")),
     }
 }
 

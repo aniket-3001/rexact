@@ -20,6 +20,9 @@
   #banner.proven { color:var(--ok); } #banner.refuted { color:var(--bad); } #banner.unknown,#banner.error { color:var(--warn); }
   pre { background: color-mix(in srgb, currentColor 8%, transparent); padding:.75rem; overflow:auto; }
   .hidden { display:none; }
+  #graph { overflow:auto; border:1px solid currentColor; margin-top:1rem; padding:.5rem; }
+  #graph svg { max-width:100%; height:auto; background:#fff; }
+  @media (forced-colors: active) { #banner { border-color: CanvasText; } }
 </style>
 </head>
 <body>
@@ -29,11 +32,15 @@
   <button role="tab" id="tab-equiv" aria-selected="true" aria-controls="pane">Equivalence</button>
   <button role="tab" id="tab-redos" aria-selected="false" aria-controls="pane">ReDoS lab</button>
   <button role="tab" id="tab-compare" aria-selected="false" aria-controls="pane">Compare</button>
+  <button role="tab" id="tab-dialects" aria-selected="false" aria-controls="pane">Dialects</button>
+  <button role="tab" id="tab-automaton" aria-selected="false" aria-controls="pane">Automaton</button>
+  <button role="tab" id="tab-explain" aria-selected="false" aria-controls="pane">Explain &amp; trace</button>
   <button role="tab" id="tab-gallery" aria-selected="false" aria-controls="pane">Gallery</button>
 </nav>
 <main id="pane" role="tabpanel">
   <form id="form" autocomplete="off">
     <label for="a" id="la">Pattern A</label><input type="text" id="a" spellcheck="false">
+    <div id="iwrap" class="hidden"><label for="input">Input to trace (optional)</label><input type="text" id="input" spellcheck="false"></div>
     <div id="bwrap"><label for="b">Pattern B</label><input type="text" id="b" spellcheck="false"></div>
     <div class="row">
       <div><label for="dialect">Dialect</label>
@@ -45,6 +52,7 @@
     </div>
   </form>
   <div id="banner" role="status" aria-live="polite">Ready.</div>
+  <div id="graph" role="img" aria-label="Automaton graph" class="hidden"></div>
   <pre id="detail" tabindex="0" aria-label="Details"></pre>
   <div id="gallery" class="hidden"></div>
 </main>

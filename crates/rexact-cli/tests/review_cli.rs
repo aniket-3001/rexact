@@ -420,3 +420,42 @@ fn output_is_deterministic() {
     let b = rexact_in(&d, &["scan", ".", "--format", "json"]).stdout;
     assert_eq!(a, b);
 }
+
+#[test]
+fn bounded_input_length_relaxes_polynomial_but_not_exponential() {
+    let d = scratch("maxlen");
+    fs::write(
+        d.join("a.js"),
+        "const p = /a*a*b/;\nconst e = /(x+x+)+y/;\n",
+    )
+    .unwrap();
+    fs::write(d.join("strict.toml"), "[review]\nmax_class = \"LINEAR\"\n").unwrap();
+    let o = rexact_in(&d, &["scan", ".", "--policy", "strict.toml"]);
+    assert_eq!(o.code, 1, "{}", o.stdout);
+    fs::write(
+        d.join("bounded.toml"),
+        "[review]\nmax_class = \"LINEAR\"\nmax_input_length = 20\n",
+    )
+    .unwrap();
+    let o = rexact_in(
+        &d,
+        &["scan", ".", "--policy", "bounded.toml", "--format", "json"],
+    );
+    let v: Value = serde_json::from_str(&o.stdout).unwrap();
+    let f = v["evidence"]["findings"].as_array().unwrap();
+    let viol = |pat: &str| {
+        f.iter()
+            .find(|x| x["properties"]["pattern"] == pat)
+            .map(|x| x["violation"].as_bool().unwrap())
+    };
+    assert_eq!(
+        viol("a*a*b"),
+        Some(false),
+        "quadratic at 20 chars is within a million steps"
+    );
+    assert_eq!(
+        viol("(x+x+)+y"),
+        Some(true),
+        "exponential still exceeds the budget at 20 chars"
+    );
+}

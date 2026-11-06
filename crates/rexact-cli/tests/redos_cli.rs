@@ -71,11 +71,20 @@ fn ac21_verify_measures_real_engines_and_lists_skipped_ones() {
         measured.iter().any(|l| l.contains("=> EXPONENTIAL")),
         "{measured:?}"
     );
-    assert!(
-        o.stdout.contains("skipped: backtracking-pcre2"),
-        "{}",
-        o.stdout
-    );
+    // Every backtracking engine is either measured or listed as skipped, never silently absent.
+    for (model, engine) in [
+        ("backtracking-ecma", "node"),
+        ("backtracking-python", "python"),
+        ("backtracking-pcre2", "pcre2"),
+    ] {
+        assert!(
+            o.stdout.contains(&format!("measured ({engine}"))
+                || o.stdout.contains(&format!("skipped: {model}")),
+            "{model} neither measured nor skipped:
+{}",
+            o.stdout
+        );
+    }
 }
 
 #[test]

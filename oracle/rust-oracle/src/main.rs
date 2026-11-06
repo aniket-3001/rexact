@@ -97,7 +97,7 @@ fn main() {
                 None => Value::Null,
                 Some(re) => json!(strs
                     .iter()
-                    .map(|s| u8::from(re.is_match(s.as_bytes()).unwrap_or(false)))
+                    .map(|s| match re.is_match(s.as_bytes()) { Ok(b) => u8::from(b), Err(_) => 2 })
                     .collect::<Vec<_>>()),
             }
         };

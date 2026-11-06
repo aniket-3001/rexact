@@ -47,6 +47,46 @@ fn usage(why: String) -> Failure {
     e.into()
 }
 
+/// A command run without printing: for `batch` and `repl`.
+pub enum Captured {
+    Ok { exit: u8, text: String, json: Value },
+    Err { exit: u8, text: String, json: Value },
+}
+
+pub fn run_capture(cli: &Cli) -> Captured {
+    match execute(cli) {
+        Ok(mut d) => {
+            if let Some(o) = d.json.as_object_mut() {
+                o.remove("sarif_doc");
+                o.remove("markdown_doc");
+            }
+            Captured::Ok {
+                exit: d.exit,
+                text: d.text,
+                json: d.json,
+            }
+        }
+        Err(f) => {
+            let code = f.err.kind.exit_code();
+            let pos = f.err.position.map(|(l, c)| json!({"line": l, "column": c}));
+            let json = json!({
+                "schema": SCHEMA, "command": command_name(&cli.command), "verdict": "error",
+                "error": {"code": f.err.kind.code(), "message": f.err.kind.meaning(), "detail": f.err.detail,
+                    "position": pos, "remedy": f.err.kind.remedy(), "exit": code}
+            });
+            let text = match &f.source {
+                Some(s) => format!("error: {}", f.err.render(s)),
+                None => format!("error: {}", f.err),
+            };
+            Captured::Err {
+                exit: code,
+                text,
+                json,
+            }
+        }
+    }
+}
+
 pub fn run(cli: Cli) -> u8 {
     let started = Instant::now();
     let name = command_name(&cli.command);
@@ -55,7 +95,8 @@ pub fn run(cli: Cli) -> u8 {
         "never" => false,
         _ => std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
     };
-    let json_out = cli.common.format == "json";
+    let json_out = matches!(cli.common.format.as_str(), "json" | "ndjson");
+    let compact = cli.common.format == "ndjson";
     let c_format = cli.common.format.clone();
     match execute(&cli) {
         Ok(mut done) => {
@@ -84,10 +125,12 @@ pub fn run(cli: Cli) -> u8 {
                         .unwrap_or_default()
                 );
             } else if json_out {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&done.json).unwrap_or_default()
-                );
+                let t = if compact {
+                    serde_json::to_string(&done.json)
+                } else {
+                    serde_json::to_string_pretty(&done.json)
+                };
+                println!("{}", t.unwrap_or_default());
             } else {
                 print!("{}", paint(&done.text, color));
             }
@@ -164,6 +207,8 @@ fn command_name(c: &Command) -> &'static str {
         Command::Info => "info",
         Command::Selftest => "selftest",
         Command::Completions { .. } => "completions",
+        Command::Batch { .. } => "batch",
+        Command::Repl => "repl",
     }
 }
 
@@ -260,9 +305,12 @@ fn options_with(c: &Common, default_mode: &str) -> Result<Options, Failure> {
             )))
         }
     };
-    if !matches!(c.format.as_str(), "text" | "json" | "sarif" | "markdown") {
+    if !matches!(
+        c.format.as_str(),
+        "text" | "json" | "ndjson" | "sarif" | "markdown" | "dot" | "mermaid" | "svg"
+    ) {
         return Err(usage(format!(
-            "unknown format '{}'; valid formats: text, json, sarif, markdown",
+            "unknown format '{}'; valid formats: text, json, ndjson, sarif, markdown, dot, mermaid, svg",
             c.format
         )));
     }
@@ -371,6 +419,80 @@ fn unknown_text(code: ErrorCode, trace: bool) -> String {
 // --------------------------------------------------------------- commands
 
 fn execute(cli: &Cli) -> Res {
+    let mut done = execute_inner(cli)?;
+    let c = &cli.common;
+    if c.cross_check {
+        let pair = match &cli.command {
+            Command::Equiv { a, b, .. }
+            | Command::Compare { a, b }
+            | Command::Subset { a, b }
+            | Command::Disjoint { a, b } => Some((a, b)),
+            _ => None,
+        };
+        match pair {
+            Some((a, b)) if !c.expr => {
+                let opt = options_with(c, "full")?;
+                let (pa, pb) = (pattern_arg(a, c, Which::A)?, pattern_arg(b, c, Which::B)?);
+                let x = cross_check_pair(&pa, &pb, &opt, c)?;
+                done.text.push_str(&x.text);
+                done.json["cross_check"] = x.json;
+                if x.diverged {
+                    done.exit = 5;
+                    done.text.push_str("  RX-E003: a reference engine disagrees with the verdict (recorded; see above)\n");
+                }
+            }
+            _ => {
+                done.text.push_str("  cross-check: not applicable to this command (supported: equiv, compare, subset, disjoint on plain patterns)\n");
+                done.json["cross_check"] = json!({"applicable": false});
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Gather the counterexample and sampled inputs, then ask the engines.
+fn cross_check_pair(
+    pa: &Pattern,
+    pb: &Pattern,
+    opt: &Options,
+    c: &Common,
+) -> Result<crate::cross::Cross, Failure> {
+    let alphabet = opt
+        .alphabet
+        .unwrap_or_else(|| Alphabet::default_for(pa.dialect, pa.flags));
+    let mut samples: Vec<Vec<u32>> = vec![vec![]];
+    let o = Options {
+        alphabet: Some(alphabet),
+        ..opt.clone()
+    };
+    if let EquivOutcome::NotEquivalent { witness, .. } = rexact_analysis::equiv(pa, pb, &o)?.outcome
+    {
+        samples.push(witness.symbols);
+    }
+    for p in [pa, pb] {
+        let mut lang = Language::compile(p, Some(alphabet), opt.mode, &opt.limits)?;
+        let m = lang.minimal()?;
+        for accepting in [true, false] {
+            if let Ok(v) = witness::k_shortest(&m, accepting, 6, &opt.limits) {
+                samples.extend(v);
+            }
+        }
+        if let Ok(v) = witness::random(&m, true, 6, 6, c.seed) {
+            samples.extend(v);
+        }
+    }
+    samples.sort();
+    samples.dedup();
+    Ok(crate::cross::run(
+        &[("first pattern", pa), ("second pattern", pb)],
+        &samples,
+        alphabet,
+        opt.mode,
+        &opt.limits,
+    ))
+}
+
+fn execute_inner(cli: &Cli) -> Res {
     let c = &cli.common;
     let opt = options_with(
         c,
@@ -494,7 +616,12 @@ fn execute(cli: &Cli) -> Res {
             max_states,
         } => {
             let sa = source(a, c, Which::A)?;
-            crate::more::run_automaton(&*sa, export, *max_states, c, &opt)
+            let fmt = if matches!(c.format.as_str(), "dot" | "mermaid" | "svg") {
+                c.format.as_str()
+            } else {
+                export.as_str()
+            };
+            crate::more::run_automaton(&*sa, fmt, *max_states, c, &opt)
         }
         Command::Diff { a, b, examples } => {
             let (sa, sb) = (source(a, c, Which::A)?, source(b, c, Which::B)?);
@@ -532,6 +659,7 @@ fn execute(cli: &Cli) -> Res {
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
         Command::Completions { .. } => Ok(info(c)),
+        Command::Batch { .. } | Command::Repl => Ok(info(c)),
     }
 }
 

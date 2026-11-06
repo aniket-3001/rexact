@@ -81,6 +81,9 @@ pub struct Common {
     /// Explain which limit stopped a computation and how to raise it.
     #[arg(long, global = true)]
     pub trace_limits: bool,
+    /// Check evidence against the installed reference engines (equiv, compare, subset, disjoint).
+    #[arg(long, global = true)]
+    pub cross_check: bool,
     /// Colour: auto, always, never.
     #[arg(long, global = true, default_value = "auto")]
     pub color: String,
@@ -228,6 +231,16 @@ pub enum Command {
     Info,
     /// Run the embedded known-answer suite.
     Selftest,
+    /// Run many commands from a file (one per line), one JSON result per line.
+    #[command(
+        after_help = "Example:\n  rexact batch queries.txt   # lines like: equiv '(a|b)*' '(a*b*)*' -d rust"
+    )]
+    Batch {
+        /// File with one command per line (`#` starts a comment).
+        file: String,
+    },
+    /// Interactive mode with history and completion.
+    Repl,
     /// Print a shell completion script (bash, zsh, fish, powershell, elvish) or the man page (man).
     Completions {
         /// Shell name, or `man`.

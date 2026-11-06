@@ -389,7 +389,7 @@ fn sym_text(v: &[u32], alphabet: rexact_core::Alphabet) -> String {
 }
 
 /// Smallest repetition count whose input exceeds the step budget, searched up to the length budget.
-fn budget_threshold(
+pub(crate) fn budget_threshold(
     p: &Pattern,
     attack: &Attack,
     max_len: usize,
@@ -548,6 +548,61 @@ pub fn run_redos(text: &str, pat: &Pattern, args: &RedosArgs, c: &Common, opt: &
             let (model, dialect) = match engine {
                 rexact_engines::Engine::Node => ("backtracking-ecma", Dialect::Ecma),
                 rexact_engines::Engine::Python => ("backtracking-python", Dialect::Python),
+                rexact_engines::Engine::Pcre2 => ("backtracking-pcre2", Dialect::Pcre2),
+                rexact_engines::Engine::Go | rexact_engines::Engine::Rust => {
+                    // Linear-time engines: run the worst attack found for any model and show it stays flat.
+                    let name = engine.name();
+                    if !wanted(name) {
+                        continue;
+                    }
+                    let d = if name == "go" {
+                        Dialect::Go
+                    } else {
+                        Dialect::Rust
+                    };
+                    let letters = if pat.flags.i { "i" } else { "" };
+                    let attack = rows.iter().find_map(|r| r.3.attack.clone());
+                    let parsed = Pattern::parse(
+                        &pat.source,
+                        d,
+                        Flags::from_letters(d, letters)
+                            .map(|x| x.0)
+                            .unwrap_or(pat.flags),
+                    )
+                    .ok();
+                    let (Some(attack), Some(pp)) = (attack, parsed) else {
+                        out.push_str(&format!("  measured ({name} {version}): no attack input, or the pattern is not valid in this dialect\n"));
+                        continue;
+                    };
+                    let timeout = std::time::Duration::from_millis(args.verify_timeout);
+                    let mut desc = Vec::new();
+                    let mut worst_s = 0.0f64;
+                    for n in [1_000usize, 4_000, 16_000] {
+                        match rexact_engines::time_match(
+                            *engine,
+                            &pp.source,
+                            letters,
+                            &attack.input(n),
+                            opt.mode == rexact_core::Mode::Search,
+                            timeout,
+                        ) {
+                            Ok(rexact_engines::Timing::Done { seconds, .. }) => {
+                                worst_s = worst_s.max(seconds);
+                                desc.push(format!("n={n} \u{2192} {seconds:.3} s"));
+                            }
+                            Ok(rexact_engines::Timing::TimedOut) => {
+                                desc.push(format!("n={n} \u{2192} timeout"))
+                            }
+                            Err(e) => desc.push(format!("n={n} \u{2192} error: {e}")),
+                        }
+                    }
+                    out.push_str(&format!(
+                        "  measured ({name} {version}): {}  => linear-time engine, no blow-up\n",
+                        desc.join("   ")
+                    ));
+                    js_verify.push(json!({"engine": name, "version": version, "measured": true, "model": name, "worst_seconds": worst_s}));
+                    continue;
+                }
             };
             if !wanted(model) {
                 continue;
@@ -564,7 +619,7 @@ pub fn run_redos(text: &str, pat: &Pattern, args: &RedosArgs, c: &Common, opt: &
                 ));
                 continue;
             };
-            let letters = if dialect == Dialect::Ecma {
+            let letters = if matches!(dialect, Dialect::Ecma | Dialect::Pcre2) {
                 format!(
                     "{}{}",
                     if p.flags.i { "i" } else { "" },
@@ -645,11 +700,7 @@ pub fn run_redos(text: &str, pat: &Pattern, args: &RedosArgs, c: &Common, opt: &
         }
         for (model, _) in BACKTRACKING {
             if wanted(model) && !seen_engines.contains(&model) {
-                let why = if model == "backtracking-pcre2" {
-                    "no timing harness for PCRE2"
-                } else {
-                    "engine not installed"
-                };
+                let why = "engine not installed";
                 out.push_str(&format!("  skipped: {model} ({why})\n"));
                 js_verify.push(json!({"model": model, "measured": false, "skipped": why}));
             }

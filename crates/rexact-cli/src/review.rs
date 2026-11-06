@@ -46,6 +46,8 @@ pub struct Policy {
     memory_mb: Option<u64>,
     allow: Option<Vec<String>>,
     max_class: String,
+    max_input_length: Option<usize>,
+    max_steps: Option<u64>,
     ignores: Vec<Ignore>,
 }
 
@@ -59,6 +61,8 @@ impl Default for Policy {
             memory_mb: None,
             allow: None,
             max_class: "POLYNOMIAL".into(),
+            max_input_length: None,
+            max_steps: None,
             ignores: vec![],
         }
     }
@@ -222,6 +226,10 @@ impl Policy {
                     }
                     p.mode = Some(s)
                 }
+                ("review", "max_input_length", Val::Int(n)) => {
+                    p.max_input_length = Some(n as usize)
+                }
+                ("review", "max_steps", Val::Int(n)) => p.max_steps = Some(n),
                 ("limits", "states", Val::Int(n)) => p.states = Some(n),
                 ("limits", "time_ms", Val::Int(n)) => p.time_ms = Some(n),
                 ("limits", "memory_mb", Val::Int(n)) => p.memory_mb = Some(n),
@@ -305,6 +313,24 @@ impl Policy {
     fn violates_risk(&self, c: &Class) -> bool {
         !matches!(c, Class::Unknown(_)) && c.rank() > self.max_rank()
     }
+
+    /// Class check, relaxed by `max_input_length`: when inputs are bounded and the predicted
+    /// worst case stays within `max_steps` (default 1,000,000) at that length, it is accepted.
+    fn violates(&self, a: &Analysed, opt: &Options) -> bool {
+        if !self.violates_risk(&a.class) {
+            return false;
+        }
+        let (Some(len), Some(r), Some(p)) = (self.max_input_length, &a.report, &a.pattern) else {
+            return true;
+        };
+        let Some(attack) = &r.attack else { return true };
+        let o = Options {
+            mode: a.mode,
+            ..opt.clone()
+        };
+        crate::more::budget_threshold(p, attack, len, self.max_steps.unwrap_or(1_000_000), &o)
+            .is_some()
+    }
 }
 
 fn known_key(section: &str, key: &str) -> bool {
@@ -312,7 +338,10 @@ fn known_key(section: &str, key: &str) -> bool {
         (section, key),
         ("defaults", "dialect" | "mode")
             | ("limits", "states" | "time_ms" | "memory_mb")
-            | ("review", "allow" | "max_class")
+            | (
+                "review",
+                "allow" | "max_class" | "max_input_length" | "max_steps"
+            )
             | ("ignore", "path" | "pattern_id" | "reason")
     )
 }
@@ -937,7 +966,7 @@ fn unresolved_rows(ex: &Extracted) -> Vec<Row> {
         .collect()
 }
 
-fn risk_row(path: &str, f: &Found, a: &Analysed, policy: &Policy) -> Option<Row> {
+fn risk_row(path: &str, f: &Found, a: &Analysed, policy: &Policy, opt: &Options) -> Option<Row> {
     if let Some(e) = &a.error {
         return Some(Row {
             rule: "RXR-012",
@@ -985,7 +1014,7 @@ fn risk_row(path: &str, f: &Found, a: &Analysed, policy: &Policy) -> Option<Row>
         message: describe(f, a),
         detail,
         props,
-        violation: policy.violates_risk(&a.class),
+        violation: policy.violates(a, opt),
     })
 }
 
@@ -1014,7 +1043,7 @@ pub fn run_scan(
     let mut clean = 0usize;
     for (rel, lang, f) in &ex.found {
         let a = analyse(f, *lang, &policy, c, &opt);
-        match risk_row(rel, f, &a, &policy) {
+        match risk_row(rel, f, &a, &policy, &opt) {
             Some(r) => rows.push(r),
             None => clean += 1,
         }
@@ -1344,7 +1373,7 @@ pub fn run_review(
             detail.push(note);
         }
         let violation = if class == "NEW_RISK" {
-            policy.violates_risk(&ah.class)
+            policy.violates(&ah, &opt)
         } else {
             !permitted(&policy, class)
         };
@@ -1395,7 +1424,7 @@ pub fn run_review(
             }
         }
         let class = if risky { "NEW_RISK" } else { "ADDED" };
-        let violation = risky && policy.violates_risk(&ah.class);
+        let violation = risky && policy.violates(&ah, &opt);
         rows.push(mk_row(
             class,
             if risky { "error" } else { "note" },

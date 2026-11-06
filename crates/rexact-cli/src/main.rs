@@ -6,6 +6,8 @@
 
 mod app;
 mod cli;
+mod cross;
+mod interactive;
 mod more;
 mod review;
 mod selftest;
@@ -18,6 +20,16 @@ fn main() {
     if let cli::Command::Completions { shell } = &parsed.command {
         std::process::exit(completions(shell));
     }
+    // batch and repl drive many commands, each on the big-stack thread below.
+    let parsed = match &parsed.command {
+        cli::Command::Batch { .. } | cli::Command::Repl => {
+            return run_on_big_stack(move || match parsed.command {
+                cli::Command::Batch { file } => interactive::run_batch(&file),
+                _ => interactive::run_repl(),
+            });
+        }
+        _ => parsed,
+    };
     // The analysis recurses over term depth; give it a large stack (Windows
     // main threads have only 1 MiB). A panic is a defect: report exit 70.
     let handle = std::thread::Builder::new()
@@ -37,6 +49,17 @@ fn main() {
             eprintln!("error: RX-X001: could not start the worker thread: {e}");
             70
         }
+    };
+    std::process::exit(i32::from(code));
+}
+
+fn run_on_big_stack(f: impl FnOnce() -> u8 + Send + 'static) {
+    let code = match std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f) {
+        Ok(h) => h.join().unwrap_or_else(|_| {
+            eprintln!("error: RX-X001: internal error (a defect). Please report it with the command you ran and a minimal pattern.");
+            70
+        }),
+        Err(_) => 70,
     };
     std::process::exit(i32::from(code));
 }

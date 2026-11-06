@@ -237,3 +237,23 @@ test = "wasm_and_native_agree_byte_for_byte"
 id = "random-input-robustness"
 text = "1500 seeded random patterns across all dialects and functions never panic and always return valid JSON; hostile sizes yield error codes or UNKNOWN."
 test = "random_patterns_never_panic_and_always_return_json"
+
+[[claim]]
+id = "batch-mode"
+text = "batch runs one command per line and prints one JSON result per line, with the worst exit code."
+test = "batch_gives_one_json_result_per_line_and_worst_exit_code"
+
+[[claim]]
+id = "repl-mode"
+text = "The REPL runs the same commands with history and recall."
+test = "repl_runs_commands_keeps_history_and_quits"
+
+[[claim]]
+id = "cross-check-engines"
+text = "--cross-check runs counterexamples and sampled inputs through the reference engine of each pattern's dialect and reports agreement, divergence or unavailability."
+test = "cross_check_covers_every_dialect_against_its_engine"
+
+[[claim]]
+id = "policy-input-length"
+text = "max_input_length in the policy relaxes bounded polynomial risk but never exponential risk beyond the step budget."
+test = "bounded_input_length_relaxes_polynomial_but_not_exponential"
