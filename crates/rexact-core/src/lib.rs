@@ -16,5 +16,5 @@ pub mod sha256;
 pub mod term;
 
 pub use alphabet::Alphabet;
-pub use language::{fingerprint_term, Language, Mode};
+pub use language::{fingerprint_term, lower_into, Language, Mode};
 pub use limits::{Budget, Limits};

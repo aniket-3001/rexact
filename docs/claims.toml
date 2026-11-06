@@ -77,3 +77,38 @@ test = "ten_thousand_state_automaton_minimises_within_budget"
 id = "sha256-known-answers"
 text = "The SHA-256 implementation reproduces the FIPS 180-4 test vectors."
 test = "known_answers"
+
+[[claim]]
+id = "equiv-agrees-with-engines"
+text = "Equivalence verdicts agree with exhaustive enumeration by Node RegExp and Python re on 700 pattern pairs; every one of the counterexamples is re-confirmed by the real engines."
+test = "verdicts_agree_with_enumeration_by_real_engines"
+
+[[claim]]
+id = "counterexample-is-shortest"
+text = "Counterexamples are the shortlex-smallest strings accepted by exactly one pattern."
+test = "random_pairs_agree_with_exhaustive_enumeration_and_evidence_verifies"
+
+[[claim]]
+id = "corrupt-certificates-rejected"
+text = "Certificates with a dropped pair, an altered start term, a disagreeing pair or a coarse partition are rejected by the independent checker."
+test = "ac09_corrupted_certificates_are_rejected"
+
+[[claim]]
+id = "corrupt-witnesses-rejected"
+text = "A counterexample with one changed code point, or attributed to the wrong side, is rejected with RX-E002."
+test = "corrupted_witnesses_are_rejected"
+
+[[claim]]
+id = "unknown-never-promoted"
+text = "When the state limit is reached the verdict is UNKNOWN (RX-L001), never EQUIVALENT."
+test = "ac08_state_limit_gives_unknown_not_a_guess"
+
+[[claim]]
+id = "random-witnesses-uniform-and-seeded"
+text = "Random witnesses are accepted, reproducible for a fixed seed, and uniformly distributed (chi-squared)."
+test = "ac13_random_is_seeded_accepted_and_uniform"
+
+[[claim]]
+id = "k-shortest-shortlex"
+text = "k-shortest witnesses are returned in strict shortlex order."
+test = "ac10_ac11_shortest_and_k_shortest_are_shortlex"

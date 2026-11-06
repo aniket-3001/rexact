@@ -406,6 +406,74 @@ impl TermStore {
         self.deriv_cache[&(t, c)]
     }
 
+    // ------------------------------------------------------- serialisation
+
+    /// Serialise a term in the documented interchange format shared with the
+    /// independent checker: `0` empty, `e` epsilon, `[lo-hi,lo]` hex ranges,
+    /// `(. a b)` concatenation, `(| ...)` union, `(& ...)` intersection,
+    /// `(* a)` star, `(! a)` complement. Iterative, so deep terms are fine.
+    pub fn to_spec(&self, t: TermId) -> String {
+        enum Item {
+            T(TermId),
+            S(&'static str),
+        }
+        let mut out = String::new();
+        let mut stack = vec![Item::T(t)];
+        while let Some(item) = stack.pop() {
+            match item {
+                Item::S(s) => out.push_str(s),
+                Item::T(x) => match self.kind(x) {
+                    TermKind::Empty => out.push('0'),
+                    TermKind::Epsilon => out.push('e'),
+                    TermKind::Class(s) => {
+                        out.push('[');
+                        for (i, &(lo, hi)) in s.ranges().iter().enumerate() {
+                            if i > 0 {
+                                out.push(',');
+                            }
+                            if lo == hi {
+                                out.push_str(&format!("{lo:X}"));
+                            } else {
+                                out.push_str(&format!("{lo:X}-{hi:X}"));
+                            }
+                        }
+                        out.push(']');
+                    }
+                    TermKind::Concat(a, b) => {
+                        out.push_str("(. ");
+                        stack.push(Item::S(")"));
+                        stack.push(Item::T(*b));
+                        stack.push(Item::S(" "));
+                        stack.push(Item::T(*a));
+                    }
+                    TermKind::Union(v) | TermKind::Inter(v) => {
+                        out.push_str(if matches!(self.kind(x), TermKind::Union(_)) {
+                            "(|"
+                        } else {
+                            "(&"
+                        });
+                        stack.push(Item::S(")"));
+                        for &y in v.iter().rev() {
+                            stack.push(Item::T(y));
+                            stack.push(Item::S(" "));
+                        }
+                    }
+                    TermKind::Star(y) => {
+                        out.push_str("(* ");
+                        stack.push(Item::S(")"));
+                        stack.push(Item::T(*y));
+                    }
+                    TermKind::Not(y) => {
+                        out.push_str("(! ");
+                        stack.push(Item::S(")"));
+                        stack.push(Item::T(*y));
+                    }
+                },
+            }
+        }
+        out
+    }
+
     // ----------------------------------------------------------- partition
 
     /// Coarsest partition of the universe such that every class set occurring

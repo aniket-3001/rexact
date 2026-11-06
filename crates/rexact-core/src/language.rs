@@ -41,29 +41,8 @@ impl Language {
         limits: &Limits,
     ) -> Result<Language, RexactError> {
         let alphabet = alphabet.unwrap_or_else(|| Alphabet::default_for(p.dialect, p.flags));
-        let mut budget = Budget::new(limits.clone());
-        budget
-            .check_length(p.source.chars().count() as u64)
-            .map_err(limit)?;
         let mut store = TermStore::new(alphabet.universe());
-        let (term, _) = {
-            let mut l = Lower {
-                store: &mut store,
-                alphabet,
-                dialect: p.dialect,
-                chars: p.source.chars().collect(),
-                budget: &mut budget,
-            };
-            l.pattern(p)?
-        };
-        let root = match mode {
-            Mode::Full => term,
-            Mode::Search => {
-                let any = store.any_symbol();
-                let all = store.star(any);
-                store.concat_all(&[all, term, all])
-            }
-        };
+        let root = lower_into(&mut store, p, alphabet, mode, limits)?;
         Self::from_parts(store, root, alphabet, limits)
     }
 
@@ -146,4 +125,38 @@ pub fn fingerprint_term(
         .minimize(store, &mut budget)
         .map_err(limit)?
         .fingerprint())
+}
+
+/// Lower a pattern into an existing store, so several patterns can be analysed
+/// together (equivalence, comparison). `store` must have been created with
+/// `alphabet.universe()`.
+pub fn lower_into(
+    store: &mut TermStore,
+    p: &Pattern,
+    alphabet: Alphabet,
+    mode: Mode,
+    limits: &Limits,
+) -> Result<TermId, RexactError> {
+    let mut budget = Budget::new(limits.clone());
+    budget
+        .check_length(p.source.chars().count() as u64)
+        .map_err(limit)?;
+    let (term, _) = {
+        let mut l = Lower {
+            store,
+            alphabet,
+            dialect: p.dialect,
+            chars: p.source.chars().collect(),
+            budget: &mut budget,
+        };
+        l.pattern(p)?
+    };
+    Ok(match mode {
+        Mode::Full => term,
+        Mode::Search => {
+            let any = store.any_symbol();
+            let all = store.star(any);
+            store.concat_all(&[all, term, all])
+        }
+    })
 }
