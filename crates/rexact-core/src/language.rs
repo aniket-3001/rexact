@@ -160,3 +160,15 @@ pub fn lower_into(
         }
     })
 }
+
+/// Minimal automaton of a term that lives in a caller-owned store.
+pub fn minimal_of_term(
+    store: &mut TermStore,
+    root: TermId,
+    alphabet: Alphabet,
+    limits: &Limits,
+) -> Result<crate::dfa::MinDfa, RexactError> {
+    let mut budget = Budget::new(limits.clone());
+    let mut dfa = Dfa::new(store, root, alphabet.name(), &mut budget).map_err(limit)?;
+    dfa.minimize(store, &mut budget).map_err(limit)
+}

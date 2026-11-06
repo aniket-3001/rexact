@@ -130,6 +130,13 @@ fn command_name(c: &Command) -> &'static str {
         Command::Universal { .. } => "universal",
         Command::Witness { .. } => "witness",
         Command::CheckCert { .. } => "check-cert",
+        Command::Dialects { .. } => "dialects",
+        Command::Explain { .. } => "explain",
+        Command::Trace { .. } => "trace",
+        Command::Automaton { .. } => "automaton",
+        Command::Diff { .. } => "diff",
+        Command::Simplify { .. } => "simplify",
+        Command::Lint { .. } => "lint",
         Command::Info => "info",
         Command::Selftest => "selftest",
     }
@@ -207,8 +214,8 @@ fn source(arg: &str, c: &Common, which: Which) -> Result<Box<dyn Source>, Failur
     Ok(Box::new(pat))
 }
 
-fn options(c: &Common) -> Result<Options, Failure> {
-    let mode = match c.mode.as_str() {
+fn options_with(c: &Common, default_mode: &str) -> Result<Options, Failure> {
+    let mode = match c.mode.as_deref().unwrap_or(default_mode) {
         "full" => Mode::Full,
         "search" => Mode::Search,
         other => {
@@ -340,13 +347,20 @@ fn unknown_text(code: ErrorCode, trace: bool) -> String {
 
 fn execute(cli: &Cli) -> Res {
     let c = &cli.common;
-    let opt = options(c)?;
+    let opt = options_with(
+        c,
+        if matches!(cli.command, Command::Dialects { .. }) {
+            "search"
+        } else {
+            "full"
+        },
+    )?;
     if c.verbose {
         eprintln!(
             "rexact: command={} dialect={} mode={} format={}",
             command_name(&cli.command),
             c.dialect,
-            c.mode,
+            c.mode.as_deref().unwrap_or("default"),
             c.format
         );
     }
@@ -437,6 +451,30 @@ fn execute(cli: &Cli) -> Res {
             )
         }
         Command::CheckCert { file } => check_cert(file, c),
+        Command::Dialects { a } => crate::more::run_dialects(&read_arg(a)?, c, &opt),
+        Command::Explain { a } => crate::more::run_explain(&pattern_arg(a, c, Which::A)?, c, &opt),
+        Command::Trace { a, input } => {
+            let sa = source(a, c, Which::A)?;
+            crate::more::run_trace(&*sa, &read_arg(input)?, c, &opt)
+        }
+        Command::Automaton {
+            a,
+            export,
+            max_states,
+        } => {
+            let sa = source(a, c, Which::A)?;
+            crate::more::run_automaton(&*sa, export, *max_states, c, &opt)
+        }
+        Command::Diff { a, b, examples } => {
+            let (sa, sb) = (source(a, c, Which::A)?, source(b, c, Which::B)?);
+            let (d, f, _) = side_settings(c, Which::A)?;
+            crate::more::run_diff(&*sa, &*sb, d, f, *examples, c, &opt)
+        }
+        Command::Simplify { a } => {
+            let (d, f, _) = side_settings(c, Which::A)?;
+            crate::more::run_simplify(&pattern_arg(a, c, Which::A)?, d, f, c, &opt)
+        }
+        Command::Lint { a } => crate::more::run_lint(&pattern_arg(a, c, Which::A)?, c),
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
     }
@@ -778,6 +816,13 @@ fn info(_c: &Common) -> Done {
         .collect();
     let dialects: Vec<&str> = Dialect::ALL.iter().map(|d| d.name()).collect();
     let commands = [
+        "dialects",
+        "explain",
+        "trace",
+        "automaton",
+        "diff",
+        "simplify",
+        "lint",
         "equiv",
         "compare",
         "subset",
@@ -817,4 +862,36 @@ pub fn write_atomic(path: &str, content: &str) -> Result<(), RexactError> {
         let _ = std::fs::remove_file(&tmp);
         io_err(&format!("{path}: {e}"))
     })
+}
+
+/// Parse one pattern argument into a [`Pattern`] (no set expressions).
+fn pattern_arg(arg: &str, c: &Common, which: Which) -> Result<Pattern, Failure> {
+    let text = read_arg(arg)?;
+    let (dialect, flags, notes) = side_settings(c, which)?;
+    let wrap = |err: RexactError| Failure {
+        err,
+        source: Some(text.clone()),
+    };
+    let mut pat = if c.literal {
+        let p = Pattern::parse_literal(&text, dialect).map_err(wrap)?;
+        if flags != Flags::none() {
+            Pattern::parse(&p.source, dialect, p.flags.union(flags)).map_err(wrap)?
+        } else {
+            p
+        }
+    } else {
+        Pattern::parse(&text, dialect, flags).map_err(wrap)?
+    };
+    pat.notes.extend(notes);
+    Ok(pat)
+}
+
+pub fn header_pub(a: Alphabet, m: Mode) -> String {
+    header(a, m)
+}
+pub fn notes_text_pub(n: &[String]) -> String {
+    notes_text(n)
+}
+pub fn witness_json_pub(w: &Witness) -> Value {
+    witness_json(w)
 }

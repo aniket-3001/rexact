@@ -152,3 +152,18 @@ test = "pcre2_structure_and_unsupported_constructs"
 id = "anchored-equivalence-agrees-with-engines"
 text = "Equivalence verdicts for 2,652 pairs of anchored, word-boundary and lookaround patterns agree with exhaustive enumeration by Node RegExp and Python re; certificates are verified by the independent checker and counterexamples are re-confirmed by the real engines."
 test = "anchored_and_lookaround_verdicts_agree_with_enumeration_by_real_engines"
+
+[[claim]]
+id = "synthesis-confirmed-by-engines"
+text = "Patterns synthesised from automata are proven equivalent to their source language and are confirmed on all short strings by Node and Python; every one parses in Python, Go and Rust."
+test = "synthesised_patterns_are_proven_and_confirmed_by_real_engines"
+
+[[claim]]
+id = "dialect-divergences"
+text = "The dialects command reports the documented divergences (word class, trailing-newline dollar, dot and line terminators, UTF-16 versus Unicode) with a distinguishing input."
+test = "dialects_report_the_documented_divergences"
+
+[[claim]]
+id = "trace-failure-position"
+text = "Trace reports the character at which matching became impossible."
+test = "ac15_trace_reports_failure_at_the_fourth_character"

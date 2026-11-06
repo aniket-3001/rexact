@@ -33,9 +33,9 @@ pub struct Common {
     /// Flag letters for the second pattern only.
     #[arg(long, global = true)]
     pub flags_b: Option<String>,
-    /// Matching mode: full (whole input) or search (any substring).
-    #[arg(long, global = true, default_value = "full")]
-    pub mode: String,
+    /// Matching mode: full (whole input; the default) or search (any substring; the default for `dialects`).
+    #[arg(long, global = true)]
+    pub mode: Option<String>,
     /// Alphabet: unicode, utf16 or bytes (default depends on the dialect).
     #[arg(long, global = true)]
     pub alphabet: Option<String>,
@@ -139,6 +139,41 @@ pub enum Command {
         #[arg(long)]
         near_miss: Option<usize>,
     },
+    /// Interpret one pattern text under every dialect and flag set; list divergences.
+    #[command(after_help = "Examples:\n  rexact dialects '^\\w+$'\n  rexact dialects 'foo$'")]
+    Dialects { a: String },
+    /// Plain-language description, token table and automaton statistics.
+    #[command(after_help = "Example:\n  rexact explain '^[A-Z][a-z]+(?: [A-Z][a-z]+)*$'")]
+    Explain { a: String },
+    /// Step through the derivatives of a pattern on one input.
+    #[command(after_help = "Example:\n  rexact trace 'ab*c' 'abbd'")]
+    Trace { a: String, input: String },
+    /// Export the minimal automaton.
+    #[command(after_help = "Example:\n  rexact automaton '(a|b)*abb' --export dot")]
+    Automaton {
+        a: String,
+        /// dot, mermaid, svg or json.
+        #[arg(long, default_value = "dot")]
+        export: String,
+        /// Maximum states drawn.
+        #[arg(long, default_value_t = 60)]
+        max_states: usize,
+    },
+    /// Examples and proven patterns for A minus B and B minus A.
+    #[command(after_help = "Example:\n  rexact diff 'a*' 'a+'")]
+    Diff {
+        a: String,
+        b: String,
+        /// Number of example strings per side.
+        #[arg(long, default_value_t = 5)]
+        examples: usize,
+    },
+    /// Offer a shorter equivalent pattern, proven.
+    #[command(after_help = "Example:\n  rexact simplify '(a|b)(a|b)*'")]
+    Simplify { a: String },
+    /// Report dialect pitfalls that do not change the language.
+    #[command(after_help = "Example:\n  rexact lint '[A-z]+1.5'")]
+    Lint { a: String },
     /// Verify a certificate with the independent checker.
     #[command(
         name = "check-cert",

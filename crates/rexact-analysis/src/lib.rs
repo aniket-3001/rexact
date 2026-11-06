@@ -6,8 +6,13 @@
 //! returns typed results; nothing prints.
 
 pub mod decide;
+pub mod dialects;
 pub mod display;
+pub mod explain;
+pub mod lint;
+pub mod print;
 pub mod setexpr;
+pub mod synth;
 pub mod witness;
 
 pub use decide::{
