@@ -1,0 +1,5 @@
+.tokensave/
+.claude/settings.local.json
+target/
+node_modules/
+*.swp
