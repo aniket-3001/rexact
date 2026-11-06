@@ -187,7 +187,7 @@ pub fn equiv_terms(
     let mut nodes: Vec<(TermId, TermId, u32, usize, u32)> = vec![(a, b, start_ctx, usize::MAX, 0)];
     let mut seen: HashMap<(TermId, TermId, u32), usize> = HashMap::new();
     seen.insert((a, b, start_ctx), 0);
-    let mut seen_terms = store.len();
+    let mut seen_terms = store.approx_bytes();
     let mut head = 0;
     while head < nodes.len() {
         if let Err(code) = budget.check_time() {
@@ -219,11 +219,12 @@ pub fn equiv_terms(
             if dx == dy || seen.contains_key(&(dx, dy, next_ctx)) {
                 continue;
             }
-            let grown = store.len().saturating_sub(seen_terms) as u64;
-            seen_terms = store.len();
+            let now_bytes = store.approx_bytes();
+            let grown = now_bytes.saturating_sub(seen_terms);
+            seen_terms = now_bytes;
             if let Err(code) = budget
                 .add_states(1)
-                .and_then(|()| budget.add_memory(PAIR_BYTES + grown * 96))
+                .and_then(|()| budget.add_memory(PAIR_BYTES + grown))
             {
                 return EquivOutcome::Unknown(code);
             }
@@ -233,9 +234,13 @@ pub fn equiv_terms(
         head += 1;
     }
     let pairs: Vec<(TermId, TermId, u32)> = nodes.iter().map(|n| (n.0, n.1, n.2)).collect();
-    EquivOutcome::Equivalent(build_certificate(
-        store, alphabet, &classes, a, b, start_ctx, &pairs,
-    ))
+    let cert = build_certificate(store, alphabet, &classes, a, b, start_ctx, &pairs);
+    // The independent checker holds unshared terms and needs roughly 64x the certificate size in
+    // memory; a certificate it cannot be given within the memory limit is not claimed (RULE-02).
+    if (cert.json.len() as u64).saturating_mul(64) > limits.memory_bytes {
+        return EquivOutcome::Unknown(ErrorCode::L003);
+    }
+    EquivOutcome::Equivalent(cert)
 }
 
 fn ctx_json(store: &TermStore, id: u32) -> String {

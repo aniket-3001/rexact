@@ -180,6 +180,7 @@ pub struct TermStore {
     trackers: Vec<Tracker>,
     ctxs: Vec<Ctx>,
     ctx_index: HashMap<Ctx, u32>,
+    node_bytes: u64,
 }
 
 /// Id of the context used for terms that do not depend on context.
@@ -202,6 +203,7 @@ impl TermStore {
             trackers: Vec::new(),
             ctxs: Vec::new(),
             ctx_index: HashMap::new(),
+            node_bytes: 0,
         };
         s.empty = s.intern(TermKind::Empty);
         s.epsilon = s.intern(TermKind::Epsilon);
@@ -222,6 +224,11 @@ impl TermStore {
     /// Number of interned terms (used for memory estimates).
     pub fn len(&self) -> usize {
         self.nodes.len()
+    }
+    /// Estimated heap bytes held by terms and memo tables (for the memory limit).
+    pub fn approx_bytes(&self) -> u64 {
+        self.node_bytes
+            + 64 * (self.deriv_cache.len() + self.part_cache.len() + self.look_cache.len()) as u64
     }
     /// True when only the three built-in terms exist.
     pub fn is_empty(&self) -> bool {
@@ -265,6 +272,11 @@ impl TermStore {
         if let Some(&id) = self.index.get(&kind) {
             return id;
         }
+        self.node_bytes += 128
+            + match &kind {
+                TermKind::Union(v) | TermKind::Inter(v) => 8 * v.len() as u64,
+                _ => 0,
+            };
         let n = |s: &Self, x: TermId| (s.nullable(x), s.ctx_dep(x), s.nodes[x.index()].has_look);
         let (nullable, ctx_dep, has_look) = match &kind {
             TermKind::Empty | TermKind::Class(_) => (false, false, false),

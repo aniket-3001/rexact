@@ -232,3 +232,8 @@ test = "ac32_variable_patterns_are_listed_unresolved"
 id = "wasm-native-parity"
 text = "The WebAssembly build and the native build return byte-identical JSON for equivalence, comparison, ReDoS and lint requests, including errors."
 test = "wasm_and_native_agree_byte_for_byte"
+
+[[claim]]
+id = "random-input-robustness"
+text = "1500 seeded random patterns across all dialects and functions never panic and always return valid JSON; hostile sizes yield error codes or UNKNOWN."
+test = "random_patterns_never_panic_and_always_return_json"
