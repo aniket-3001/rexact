@@ -1,0 +1,7 @@
+- id: rexact-review
+  name: rexact review (staged regex changes)
+  description: Classify regex changes in staged files against HEAD and block policy violations.
+  entry: scripts/pre-commit-review.sh
+  language: script
+  pass_filenames: false
+  always_run: true

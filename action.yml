@@ -1,0 +1,55 @@
+name: Rexact review
+description: Compare the regular expressions in a pull request against its base and fail on policy violations.
+inputs:
+  base:
+    description: Base git revision (default origin/main)
+    default: origin/main
+  policy:
+    description: Path to a rexact.toml policy file
+    default: ''
+  format:
+    description: text, json, sarif or markdown
+    default: text
+  fail-on:
+    description: Exit non-zero on `violation` (policy) or `never`
+    default: violation
+  paths:
+    description: Directory or file to review at HEAD
+    default: HEAD
+outputs:
+  verdict:
+    description: OK or VIOLATION
+    value: ${{ steps.run.outputs.verdict }}
+  report-path:
+    description: File the report was written to
+    value: ${{ steps.run.outputs.report-path }}
+  changed:
+    description: Number of changed patterns
+    value: ${{ steps.run.outputs.changed }}
+  new-risk:
+    description: Number of new backtracking risks
+    value: ${{ steps.run.outputs.new-risk }}
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+    - name: Install rexact
+      shell: bash
+      run: cargo install --locked --git https://github.com/aniket-3001/rexact rexact-cli
+    - name: Review
+      id: run
+      shell: bash
+      run: |
+        set +e
+        policy=""; [ -n "${{ inputs.policy }}" ] && policy="--policy ${{ inputs.policy }}"
+        out="$RUNNER_TEMP/rexact-report.${{ inputs.format }}"
+        rexact review "${{ inputs.base }}" "${{ inputs.paths }}" $policy --format "${{ inputs.format }}" > "$out"
+        code=$?
+        rexact review "${{ inputs.base }}" "${{ inputs.paths }}" $policy --format json > "$RUNNER_TEMP/rexact-summary.json"
+        echo "report-path=$out" >> "$GITHUB_OUTPUT"
+        echo "verdict=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/rexact-summary.json'))['result'])")" >> "$GITHUB_OUTPUT"
+        echo "changed=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/rexact-summary.json'))['summary']['changed'])")" >> "$GITHUB_OUTPUT"
+        echo "new-risk=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/rexact-summary.json'))['summary']['new_risk'])")" >> "$GITHUB_OUTPUT"
+        cat "$out"
+        if [ "${{ inputs.fail-on }}" = "never" ]; then exit 0; fi
+        exit $code
