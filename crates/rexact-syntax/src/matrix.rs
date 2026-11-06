@@ -96,7 +96,7 @@ pub const MATRIX: &[MatrixRow] = &[
         None,
     ),
     row("flag-x", ["–", "S", "–", "S", "S"], None),
-    row("flag-a", ["–", "S", "–", "–", "–"], None),
+    row("flag-a", ["–", "S", "–", "S", "–"], None),
     row(
         "flags-gyd-v",
         ["R", "–", "–", "–", "–"],

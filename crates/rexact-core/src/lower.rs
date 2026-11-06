@@ -15,7 +15,9 @@ use crate::casefold::{CaseFold, CaseModel};
 use crate::charset::CharSet;
 use crate::limits::Budget;
 use crate::term::{TermId, TermStore};
-use rexact_syntax::ast::{Class, ClassItem, Node, NodeKind, PropKind, PropertyRef, Shorthand};
+use rexact_syntax::ast::{
+    Class, ClassExpr, ClassItem, Node, NodeKind, PropKind, PropertyRef, SetOp, Shorthand,
+};
 use rexact_syntax::error::{ErrorCode, RexactError};
 use rexact_syntax::locate::locate;
 use rexact_syntax::{Dialect, Flags, Pattern};
@@ -75,7 +77,9 @@ impl Lower<'_> {
     /// universe; any other member outside the universe cannot be represented.
     fn fit(&self, set: CharSet, n: &Node) -> Result<CharSet, RexactError> {
         let fitted = set.intersect(self.store.universe());
-        if self.alphabet != Alphabet::Unicode && fitted != set {
+        // PCRE2 in byte mode applies Unicode properties to the byte values 0-255.
+        let pcre_bytes = self.dialect == Dialect::Pcre2 && self.alphabet == Alphabet::Bytes;
+        if self.alphabet != Alphabet::Unicode && !pcre_bytes && fitted != set {
             return Err(self.fail(
                 ErrorCode::U007,
                 n,
@@ -91,6 +95,10 @@ impl Lower<'_> {
             Dialect::Ecma => CaseModel::EsLegacy,
             Dialect::Python if f.a => CaseModel::PythonAscii,
             Dialect::Python => CaseModel::Python,
+            // Rust with Unicode mode off folds ASCII letters only.
+            Dialect::Rust if !f.u => CaseModel::PythonAscii,
+            // PCRE2 outside UTF mode folds with the C-locale tables: ASCII only.
+            Dialect::Pcre2 if !f.u => CaseModel::PythonAscii,
             _ => CaseModel::SimpleFold,
         }
     }
@@ -115,6 +123,10 @@ impl Lower<'_> {
                 Ok((self.store.class(&set), 1))
             }
             NodeKind::Class(c) => self.class(c, n, f),
+            NodeKind::ClassSet(e) => {
+                let set = self.eval_class_expr(e, n, f)?;
+                Ok((self.store.class(&set), 1))
+            }
             NodeKind::Concat(v) => {
                 let (mut ids, mut cost) = (Vec::with_capacity(v.len()), 0u64);
                 for x in v {
@@ -178,11 +190,13 @@ impl Lower<'_> {
                 n,
                 "lone surrogate cannot be a Unicode scalar value",
             )),
-            Alphabet::Bytes if c >= 0x80 => Err(self.fail(
-                ErrorCode::U007,
-                n,
-                "non-ASCII literal in byte mode is not yet supported",
-            )),
+            Alphabet::Bytes if c >= 0x80 && !(self.dialect == Dialect::Pcre2 && c <= 0xFF) => {
+                Err(self.fail(
+                    ErrorCode::U007,
+                    n,
+                    "non-ASCII literal in byte mode is not yet supported",
+                ))
+            }
             Alphabet::Utf16 if c > 0xFFFF => {
                 let v = c - 0x10000;
                 let hi = self.store.class(&CharSet::single(0xD800 + (v >> 10)));
@@ -221,8 +235,15 @@ impl Lower<'_> {
                     ascii_word()
                 } else if self.dialect == Dialect::Python {
                     ranges(uni::py_word())
+                } else if self.dialect == Dialect::Pcre2 {
+                    // PCRE2 UCP (10.43+): \p{L}, \p{N}, \p{Mn} and \p{Pc} (which holds the underscore).
+                    let mut v = uni::general_category("L").unwrap_or_default();
+                    for cat in ["N", "Mn", "Pc"] {
+                        v.extend(uni::general_category(cat).unwrap_or_default());
+                    }
+                    ranges(v)
                 } else {
-                    // Rust / PCRE2-UCP: alphabetic, marks, decimal digits, connector punctuation, join control.
+                    // Rust: alphabetic, marks, decimal digits, connector punctuation, join control.
                     let parts = [
                         uni::binary("Alphabetic"),
                         uni::general_category("M"),
@@ -268,6 +289,8 @@ impl Lower<'_> {
         }
     }
 
+    /// The positive member set of a property (negation is applied by the caller,
+    /// because dialects disagree on whether it happens before or after case folding).
     fn property(&self, p: &PropertyRef, n: &Node) -> Result<CharSet, RexactError> {
         let members = match p.kind {
             PropKind::GeneralCategory => uni::general_category(p.name),
@@ -276,30 +299,60 @@ impl Lower<'_> {
             PropKind::Binary => uni::binary(p.name),
         }
         .ok_or_else(|| self.fail(ErrorCode::X001, n, "validated property has no data"))?;
-        let set = ranges(members);
-        let set = self.fit(set, n)?;
-        Ok(if p.negated {
-            self.store.universe().difference(&set)
-        } else {
-            set
-        })
+        self.fit(ranges(members), n)
     }
 
-    fn class(&mut self, c: &Class, n: &Node, f: Flags) -> R {
+    /// The positive set of a list of class items, including case closure.
+    fn items_set(&self, items: &[ClassItem], n: &Node, f: Flags) -> Result<CharSet, RexactError> {
         // Split members: literal characters/ranges versus category-like sets.
         let mut members = CharSet::empty();
         let mut categories = CharSet::empty();
-        for item in &c.items {
+        let mut finished = CharSet::empty();
+        for item in items {
             match *item {
                 ClassItem::Shorthand(s) => {
                     let set = self.shorthand(s, f);
                     categories = categories.union(&self.fit(set, n)?);
                 }
-                ClassItem::Property(p) => categories = categories.union(&self.property(&p, n)?),
+                ClassItem::Property(p) => {
+                    let pos = self.property(&p, n)?;
+                    if self.dialect == Dialect::Ecma {
+                        // ECMAScript: the complement is formed first; the class matcher folds afterwards.
+                        let set = if p.negated {
+                            self.store.universe().difference(&pos)
+                        } else {
+                            pos
+                        };
+                        categories = categories.union(&set);
+                    } else {
+                        // Go, Rust, PCRE2: fold the property, then negate.
+                        let mut set = pos;
+                        if f.i && self.dialect == Dialect::Pcre2 {
+                            // PCRE2: caseless \p{Lu}, \p{Ll}, \p{Lt} match all cased letters.
+                            let widen = !p.exact
+                                && p.kind == PropKind::GeneralCategory
+                                && matches!(p.name, "Lu" | "Ll" | "Lt");
+                            if widen {
+                                set = self.fit(
+                                    ranges(uni::general_category("LC").unwrap_or_default()),
+                                    n,
+                                )?;
+                            }
+                        } else if f.i {
+                            set = CaseFold::new(self.case_model(f)).close(&set);
+                        }
+                        if p.negated {
+                            set = self.store.universe().difference(&set);
+                        }
+                        finished = finished.union(&set);
+                    }
+                }
                 ClassItem::Range(lo, hi) => {
                     let ok = match self.alphabet {
                         Alphabet::Utf16 => hi <= 0xFFFF,
-                        Alphabet::Bytes => hi < 0x80,
+                        Alphabet::Bytes => {
+                            hi < 0x80 || (self.dialect == Dialect::Pcre2 && hi <= 0xFF)
+                        }
                         Alphabet::Unicode => !(0xD800..0xE000).contains(&lo) || hi >= 0xE000,
                     };
                     if !ok {
@@ -313,7 +366,7 @@ impl Lower<'_> {
                 }
             }
         }
-        let mut set = if f.i {
+        let set = if f.i {
             let fold = CaseFold::new(self.case_model(f));
             if self.dialect == Dialect::Python {
                 fold.close_python_class(&members, &categories)
@@ -323,7 +376,43 @@ impl Lower<'_> {
         } else {
             members.union(&categories)
         };
-        set = set.intersect(self.store.universe());
+        Ok(set.union(&finished).intersect(self.store.universe()))
+    }
+
+    fn eval_class_expr(&self, e: &ClassExpr, n: &Node, f: Flags) -> Result<CharSet, RexactError> {
+        Ok(match e {
+            ClassExpr::Items(items) => self.items_set(items, n, f)?,
+            ClassExpr::Union(v) => {
+                let mut acc = CharSet::empty();
+                for x in v {
+                    acc = acc.union(&self.eval_class_expr(x, n, f)?);
+                }
+                acc
+            }
+            ClassExpr::Bracket { negated, inner } => {
+                let s = self.eval_class_expr(inner, n, f)?;
+                if *negated {
+                    self.store.universe().difference(&s)
+                } else {
+                    s
+                }
+            }
+            ClassExpr::Op(op, a, b) => {
+                let (x, y) = (
+                    self.eval_class_expr(a, n, f)?,
+                    self.eval_class_expr(b, n, f)?,
+                );
+                match op {
+                    SetOp::Intersect => x.intersect(&y),
+                    SetOp::Difference => x.difference(&y),
+                    SetOp::SymmetricDifference => x.difference(&y).union(&y.difference(&x)),
+                }
+            }
+        })
+    }
+
+    fn class(&mut self, c: &Class, n: &Node, f: Flags) -> R {
+        let mut set = self.items_set(&c.items, n, f)?;
         if c.negated {
             set = self.store.universe().difference(&set);
         }

@@ -10,6 +10,8 @@ pub mod flags;
 pub mod locate;
 pub mod matrix;
 pub mod parser;
+mod parser_pcre;
+mod parser_re2;
 
 pub use dialect::Dialect;
 pub use flags::Flags;

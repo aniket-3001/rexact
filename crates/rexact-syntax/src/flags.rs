@@ -70,7 +70,9 @@ impl Flags {
         match dialect {
             Dialect::Ecma => "i m s u (g y d accepted and ignored)",
             Dialect::Python => "i m s x a (u implicit)",
-            Dialect::Go | Dialect::Rust | Dialect::Pcre2 => "i m s u x",
+            Dialect::Go => "i m s (U accepted and ignored)",
+            Dialect::Rust => "i m s u x a (a = ASCII mode, like (?-u))",
+            Dialect::Pcre2 => "i m s u x",
         }
     }
 
@@ -99,7 +101,9 @@ impl Flags {
             let allowed = match dialect {
                 Dialect::Ecma => matches!(c, 'i' | 'm' | 's' | 'u'),
                 Dialect::Python => matches!(c, 'i' | 'm' | 's' | 'x' | 'a'),
-                _ => matches!(c, 'i' | 'm' | 's' | 'u' | 'x'),
+                Dialect::Go => matches!(c, 'i' | 'm' | 's'),
+                Dialect::Rust => matches!(c, 'i' | 'm' | 's' | 'u' | 'x' | 'a'),
+                Dialect::Pcre2 => matches!(c, 'i' | 'm' | 's' | 'u' | 'x'),
             };
             if allowed {
                 f.set(c);
@@ -111,6 +115,9 @@ impl Flags {
                 let mut e = RexactError::new(ErrorCode::U007);
                 e.detail = Some("flag 'v' (set notation) is not yet supported".into());
                 return Err(e);
+            } else if dialect == Dialect::Go && c == 'U' {
+                notes
+                    .push("flag 'U' only swaps greediness and does not change the language".into());
             } else if dialect == Dialect::Python && c == 'u' {
                 notes.push("flag 'u' is implicit for Python str patterns".into());
             } else {

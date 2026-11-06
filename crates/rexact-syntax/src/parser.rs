@@ -79,13 +79,37 @@ impl Pattern {
                 "pattern exceeds the length limit",
             )));
         }
-        if !matches!(dialect, Dialect::Ecma | Dialect::Python) {
-            let mut r = RexactError::new(ErrorCode::U007);
-            r.detail = Some(format!(
-                "the {} parser is not yet implemented",
-                dialect.name()
-            ));
-            return Err(r);
+        if matches!(dialect, Dialect::Go | Dialect::Rust) {
+            let out = crate::parser_re2::parse(&chars, dialect, flags, limits).map_err(fail)?;
+            return Ok(Pattern {
+                source: source.to_string(),
+                dialect,
+                flags: out.flags,
+                ast: out.ast,
+                group_count: out.groups,
+                group_names: out.names,
+                notes: out.notes,
+            });
+        }
+        if dialect == Dialect::Pcre2 {
+            // Without `u` PCRE2 works on bytes: parse the UTF-8 bytes of the text.
+            let byte_chars: Vec<char>;
+            let input: &[char] = if flags.u {
+                &chars
+            } else {
+                byte_chars = source.bytes().map(char::from).collect();
+                &byte_chars
+            };
+            let out = crate::parser_pcre::parse(input, flags, limits).map_err(fail)?;
+            return Ok(Pattern {
+                source: source.to_string(),
+                dialect,
+                flags: out.flags,
+                ast: out.ast,
+                group_count: out.groups,
+                group_names: out.names,
+                notes: Vec::new(),
+            });
         }
         let (groups, has_named) = scan_groups(&chars, dialect, flags.x);
         let mut p = Parser {
@@ -144,14 +168,14 @@ impl Pattern {
     }
 }
 
-struct PErr {
-    code: ErrorCode,
-    offset: usize,
-    detail: Option<String>,
+pub(crate) struct PErr {
+    pub(crate) code: ErrorCode,
+    pub(crate) offset: usize,
+    pub(crate) detail: Option<String>,
 }
 
 impl PErr {
-    fn new(code: ErrorCode, offset: usize, detail: &str) -> Self {
+    pub(crate) fn new(code: ErrorCode, offset: usize, detail: &str) -> Self {
         Self {
             code,
             offset,
@@ -160,9 +184,9 @@ impl PErr {
     }
 }
 
-type R<T> = Result<T, PErr>;
+pub(crate) type R<T> = Result<T, PErr>;
 
-fn err<T>(code: ErrorCode, offset: usize, detail: &str) -> R<T> {
+pub(crate) fn err<T>(code: ErrorCode, offset: usize, detail: &str) -> R<T> {
     Err(PErr::new(code, offset, detail))
 }
 
@@ -1015,6 +1039,7 @@ impl Parser<'_> {
             negated,
             kind,
             name,
+            exact: false,
         }))
     }
 

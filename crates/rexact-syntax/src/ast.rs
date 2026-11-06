@@ -68,6 +68,8 @@ pub struct PropertyRef {
     pub kind: PropKind,
     /// Canonical name within the family.
     pub name: &'static str,
+    /// Derived from a POSIX class: exempt from caseless widening (PCRE2).
+    pub exact: bool,
 }
 
 /// One member of a character class.
@@ -105,6 +107,41 @@ pub enum Assertion {
     WordBoundary,
     /// `\B`
     NotWordBoundary,
+    /// Rust `\<` or `\b{start}`: a word boundary with a word character next.
+    WordStart,
+    /// Rust `\>` or `\b{end}`: a word boundary with a word character before.
+    WordEnd,
+    /// PCRE2 `\Z`: end of text or just before a final line break.
+    TextEndOptionalNewline,
+}
+
+/// Set operators of Rust character classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetOp {
+    /// `&&`
+    Intersect,
+    /// `--`
+    Difference,
+    /// `~~`
+    SymmetricDifference,
+}
+
+/// A Rust bracketed class with nesting and set operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClassExpr {
+    /// Plain members.
+    Items(Vec<ClassItem>),
+    /// Union of operands.
+    Union(Vec<ClassExpr>),
+    /// `[...]` with optional negation applied after evaluating the inside.
+    Bracket {
+        /// `[^...]`.
+        negated: bool,
+        /// Contents.
+        inner: Box<ClassExpr>,
+    },
+    /// `lhs op rhs`, left-associative.
+    Op(SetOp, Box<ClassExpr>, Box<ClassExpr>),
 }
 
 /// Scoped inline flag changes, `(?i-m:...)`.
@@ -127,6 +164,8 @@ pub enum NodeKind {
     Any,
     /// Class or shorthand.
     Class(Class),
+    /// Class with nesting or set operations (Rust).
+    ClassSet(ClassExpr),
     /// Sequence.
     Concat(Vec<Node>),
     /// Alternation, in source order.
@@ -211,6 +250,7 @@ impl fmt::Display for Node {
                 }
                 write!(f, "]")
             }
+            NodeKind::ClassSet(e) => write!(f, "[set {e:?}]"),
             NodeKind::Concat(v) | NodeKind::Alt(v) => {
                 let tag = if matches!(self.kind, NodeKind::Concat(_)) {
                     "cat"

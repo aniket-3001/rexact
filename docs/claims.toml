@@ -132,3 +132,18 @@ test = "es_unicode_property_escapes"
 id = "python-digits-unicode-unless-ascii"
 text = "Python \\d is Unicode (a non-ASCII digit distinguishes it from [0-9]) unless the ASCII flag is given."
 test = "ac07_python_digits_are_unicode_unless_ascii_flag"
+
+[[claim]]
+id = "go-rust-pcre2-parsers-agree"
+text = "The Go, Rust and PCRE2 parsers agree with the real engines on accept/reject for over 170,000 corpus patterns; the only differences are deliberately unsupported constructs, rejected with RX-U codes."
+test = "go_rust_pcre2_parsers_agree_with_real_engines"
+
+[[claim]]
+id = "go-rust-pcre2-charset"
+text = "For 740 one-character Go, Rust and PCRE2 patterns the matched code points equal the real engines' for every code point assigned in Unicode 14.0, within a bounded Unicode-version drift."
+test = "single_character_semantics_match_go_and_rust_for_every_code_point"
+
+[[claim]]
+id = "pcre2-unsupported-codes"
+text = "PCRE2 backreferences, recursion, conditionals, atomic groups, possessive quantifiers, callouts and verbs each have their own rejection code."
+test = "pcre2_structure_and_unsupported_constructs"

@@ -339,12 +339,99 @@ fn pattern_length_limit() {
     assert_eq!(e.kind, ErrorCode::L005);
 }
 
+fn go(p: &str) -> String {
+    tree(Dialect::Go, "", p)
+}
+fn rs(p: &str) -> String {
+    tree(Dialect::Rust, "", p)
+}
+fn pc(p: &str) -> String {
+    tree(Dialect::Pcre2, "u", p)
+}
+fn go_bad(p: &str) -> (ErrorCode, usize, usize) {
+    bad(Dialect::Go, "", p)
+}
+fn rs_bad(p: &str) -> (ErrorCode, usize, usize) {
+    bad(Dialect::Rust, "", p)
+}
+fn pc_bad(p: &str) -> (ErrorCode, usize, usize) {
+    bad(Dialect::Pcre2, "", p)
+}
+
 #[test]
-fn unimplemented_dialects_are_rejected_not_approximated() {
-    for d in [Dialect::Go, Dialect::Rust, Dialect::Pcre2] {
-        let e = Pattern::parse("a", d, Flags::none()).unwrap_err();
-        assert_eq!(e.kind, ErrorCode::U007);
-    }
+fn go_structure_and_dialect_rules() {
+    assert_eq!(go("(a|b)*"), "(rep 0 inf (group#1 (alt a b)))");
+    assert_eq!(go("a{2,3}?"), "(rep? 2 3 a)");
+    assert_eq!(go("a{"), "(cat a {)"); // not a repeat: literal brace
+    assert_eq!(go("\\Qa.b\\E"), "(cat a . b)");
+    assert_eq!(go("[[:alpha:]]"), "[41-5A 61-7A]");
+    assert_eq!(go("(?P<n>a)(?<m>b)"), "(cat (group#1:n a) (group#2:m b))");
+    assert_eq!(
+        go("^*"),
+        "(rep 0 inf Assert(LineStart))".replace("Assert(LineStart)", "LineStart")
+    );
+    // Go rejects what it cannot do, with its own syntax errors.
+    assert_eq!(go_bad("a**").0, ErrorCode::P005);
+    assert_eq!(go_bad("a{1001}").0, ErrorCode::P005);
+    assert_eq!(go_bad("(?=a)").0, ErrorCode::P001);
+    assert_eq!(go_bad("\\1").0, ErrorCode::P004);
+    assert_eq!(go_bad("(a").0, ErrorCode::P007);
+    assert_eq!(go_bad("[z-a]").0, ErrorCode::P006);
+    assert_eq!(go_bad("\\p{Foo}").0, ErrorCode::P008);
+    assert_eq!(go_bad("(?u)a").0, ErrorCode::P001);
+}
+
+#[test]
+fn rust_structure_and_dialect_rules() {
+    assert_eq!(rs("a**"), "(rep 0 inf (rep 0 inf a))"); // Rust allows stacked repetition
+    assert_eq!(rs("a{ 2 , 3 }"), "(rep 2 3 a)");
+    assert_eq!(rs("\\p{Greek}"), "[\\p{Script:Greek}]");
+    assert_eq!(rs("\\u{41}\\x41\\x{41}"), "(cat A A A)");
+    let set = Pattern::parse("[a-z&&[^k]]", Dialect::Rust, Flags::none()).expect("class set");
+    assert!(set.ast.to_string().starts_with("[set "));
+    assert_eq!(rs("(?x) a b # c\n"), "(cat a b)");
+    assert_eq!(rs_bad("a{").0, ErrorCode::P005);
+    assert_eq!(rs_bad("\\1").0, ErrorCode::P004);
+    assert_eq!(rs_bad("(?ii)a").0, ErrorCode::P003);
+    assert_eq!(rs_bad("(?P<n>a)(?P<n>b)").0, ErrorCode::P009);
+    assert_eq!(rs_bad("[\\d-z]").0, ErrorCode::P006);
+    assert_eq!(rs_bad("(?-u).").0, ErrorCode::P001); // could match invalid UTF-8
+    assert_eq!(rs_bad("\\Q.\\E").0, ErrorCode::P004);
+}
+
+#[test]
+fn pcre2_structure_and_unsupported_constructs() {
+    assert_eq!(pc("a{,2}"), "(rep 0 2 a)");
+    assert_eq!(pc("\\h"), "[9 20 A0 1680 180E 2000-200A 202F 205F 3000]");
+    assert_eq!(pc("(?i)a"), "(flags a)");
+    assert_eq!(pc("(?<n>a)"), "(group#1:n a)");
+    assert_eq!(pc("(?=a)b"), "(cat (lookahead a) b)");
+    // Constructs outside regular languages each have their own code.
+    assert_eq!(pc_bad("(a)\\1").0, ErrorCode::U001);
+    assert_eq!(pc_bad("(?<n>a)\\k<n>").0, ErrorCode::U001);
+    assert_eq!(pc_bad("(?R)").0, ErrorCode::U002);
+    assert_eq!(pc_bad("(a)(?1)").0, ErrorCode::U002);
+    assert_eq!(pc_bad("(a)(?(1)b|c)").0, ErrorCode::U003);
+    assert_eq!(pc_bad("(?>a+)b").0, ErrorCode::U004);
+    assert_eq!(pc_bad("a*+").0, ErrorCode::U004);
+    assert_eq!(pc_bad("a(?C)").0, ErrorCode::U006);
+    assert_eq!(pc_bad("(?|a|b)").0, ErrorCode::U007);
+    assert_eq!(pc_bad("(*FAIL)").0, ErrorCode::U007);
+    assert_eq!(pc_bad("a\\Kb").0, ErrorCode::U007);
+    // Syntax errors.
+    assert_eq!(pc_bad("^*").0, ErrorCode::P005);
+    assert_eq!(pc_bad("[a-\\d]").0, ErrorCode::P006);
+    assert_eq!(pc_bad("(?u)a").0, ErrorCode::P001);
+    assert_eq!(pc_bad("(?<n>a)(?<n>b)").0, ErrorCode::P009);
+}
+
+#[test]
+fn pcre2_without_u_parses_utf8_bytes() {
+    // Byte mode: "é" is the two bytes C3 A9, i.e. two literals.
+    let p = Pattern::parse("é", Dialect::Pcre2, Flags::none()).expect("parse");
+    assert_eq!(p.ast.to_string(), "(cat U+00C3 U+00A9)");
+    let p = Pattern::parse("é", Dialect::Pcre2, fl(Dialect::Pcre2, "u")).expect("parse");
+    assert_eq!(p.ast.to_string(), "U+00E9");
 }
 
 #[test]

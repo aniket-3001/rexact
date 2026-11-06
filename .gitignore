@@ -3,3 +3,7 @@
 target/
 node_modules/
 *.swp
+oracle/rust-oracle/target/
+oracle/go-oracle/*.exe
+oracle/go-oracle/go-oracle
+__pycache__/

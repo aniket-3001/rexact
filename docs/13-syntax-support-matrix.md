@@ -54,7 +54,7 @@ Dialect columns: **ES** ECMAScript · **PY** Python · **GO** Go/RE2 · **RS** R
 | `s` dot-all | S | S | S | S | S | `.` matches line terminators |
 | `u` Unicode | S | implicit | implicit | implicit | S | Selects alphabet mode and Unicode semantics where the dialect uses a flag |
 | `x` extended | – | S | – | S | S | Whitespace and comments ignored per dialect rules |
-| `a` ASCII-only classes | – | S | – | – | – | `\d`, `\w`, `\s` and `\b` restricted to ASCII |
+| `a` ASCII-only classes | – | S | – | S | – | `\d`, `\w`, `\s` and `\b` restricted to ASCII; for Rust it is the option form of `(?-u)` |
 | `g`, `y`, `d`, `v` | R | – | – | – | – | `g`, `y`, `d` are accepted and ignored with a note (they do not change the language); `v` (set notation) supported where the dialect defines it, otherwise `RX-U007` |
 
 ## 6. Alphabet modes

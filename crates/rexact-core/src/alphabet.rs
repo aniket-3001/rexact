@@ -26,12 +26,14 @@ impl Alphabet {
     }
 
     /// Default mode for a dialect: ECMAScript without `u` works on UTF-16
-    /// units, everything else on scalar values.
+    /// units, PCRE2 without `u` (UTF mode) on bytes, everything else on scalar
+    /// values.
     pub fn default_for(dialect: Dialect, flags: Flags) -> Alphabet {
-        if dialect == Dialect::Ecma && !flags.u {
-            Alphabet::Utf16
-        } else {
-            Alphabet::Unicode
+        match dialect {
+            Dialect::Ecma if !flags.u => Alphabet::Utf16,
+            // PCRE2 without UTF mode matches bytes.
+            Dialect::Pcre2 if !flags.u => Alphabet::Bytes,
+            _ => Alphabet::Unicode,
         }
     }
 
