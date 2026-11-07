@@ -28,7 +28,7 @@ rexact-extract = { path = "../rexact-extract", version = "0.2.0" }
 rexact-unicode = { path = "../rexact-unicode", version = "0.2.0" }
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
-rustyline = "14"
+rustyline = "19"
 clap_mangen = "0.2"
 serde_json = "1"
 
