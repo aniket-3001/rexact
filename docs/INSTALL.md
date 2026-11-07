@@ -9,7 +9,7 @@
 | winget | manifest in `packaging/winget/` (submit with `wingetcreate`) |
 | npm (Node, WebAssembly) | `npm install rexact-regex` |
 | Python | `pip install rexact` (needs the binary on `PATH`, or `REXACT_BIN`) |
-| Browser | https://aniket-3001.github.io/rexact/ |
+| Browser | build with `scripts/build-web.ps1`, then `python -m http.server --directory web` |
 
 Reference-engine helpers for `--cross-check`: see [HELPERS.md](HELPERS.md).
 Shell completions: `rexact completions bash|zsh|fish|powershell`. Man page: `rexact completions man`.

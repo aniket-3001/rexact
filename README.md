@@ -12,7 +12,7 @@ Rexact answers four questions that developers ask about regular expressions ever
 Every verdict is one of three values: **proven**, **refuted with evidence**, or **unknown with a stated reason**. Rexact never guesses.
 
 ## Try it
-**In the browser (nothing leaves your machine):** https://aniket-3001.github.io/rexact/
+**In the browser (nothing leaves your machine):** serve the `web/` folder with any static server after running `scripts/build-web.ps1`, for example `python -m http.server --directory web`, and open http://localhost:8000.
 
 **Install**
 ```
