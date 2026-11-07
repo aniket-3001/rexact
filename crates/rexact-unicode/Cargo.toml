@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Generated Unicode 14.0.0 tables (properties, scripts, case folding) for Rexact"
+repository = "https://github.com/aniket-3001/rexact"
+homepage = "https://github.com/aniket-3001/rexact"
+readme = "README.md"
+keywords = ["regex", "equivalence", "redos", "automata", "verification"]
+categories = ["development-tools", "text-processing"]
 
 [lints]
 workspace = true

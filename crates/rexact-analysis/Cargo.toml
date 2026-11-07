@@ -4,14 +4,20 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Regex equivalence, comparison, witnesses, ReDoS analysis and repair, span differences"
+repository = "https://github.com/aniket-3001/rexact"
+homepage = "https://github.com/aniket-3001/rexact"
+readme = "README.md"
+keywords = ["regex", "equivalence", "redos", "automata", "verification"]
+categories = ["development-tools", "text-processing"]
 
 [lints]
 workspace = true
 
 [dependencies]
-rexact-syntax = { path = "../rexact-syntax" }
-rexact-core = { path = "../rexact-core" }
-rexact-check = { path = "../rexact-check" }
+rexact-syntax = { path = "../rexact-syntax", version = "0.2.0" }
+rexact-core = { path = "../rexact-core", version = "0.2.0" }
+rexact-check = { path = "../rexact-check", version = "0.2.0" }
 
 [dev-dependencies]
 serde_json = "1"

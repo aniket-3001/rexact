@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Finds regular expressions in JavaScript, Python, Go, Rust, Java and Kotlin source text"
+repository = "https://github.com/aniket-3001/rexact"
+homepage = "https://github.com/aniket-3001/rexact"
+readme = "README.md"
+keywords = ["regex", "equivalence", "redos", "automata", "verification"]
+categories = ["development-tools", "text-processing"]
 
 [lints]
 workspace = true

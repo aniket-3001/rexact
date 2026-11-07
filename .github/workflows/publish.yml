@@ -1,0 +1,66 @@
+name: publish
+# Manually triggered. Needs repository secrets (Settings -> Secrets and variables -> Actions):
+#   CARGO_REGISTRY_TOKEN  (crates.io API token)
+#   NPM_TOKEN             (npm automation token)
+#   PYPI_API_TOKEN        (PyPI API token)
+# Each job is skipped when its secret is missing.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "What to publish: all, crates, npm or pypi"
+        default: all
+jobs:
+  crates:
+    if: ${{ inputs.what == 'all' || inputs.what == 'crates' }}
+    runs-on: ubuntu-latest
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Publish in dependency order
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then echo "CARGO_REGISTRY_TOKEN not set; skipping"; exit 0; fi
+          for c in rexact-unicode rexact-syntax rexact-core rexact-check rexact-engines rexact-extract rexact-analysis rexact-api rexact-cli; do
+            echo "== $c"
+            cargo publish -p $c --locked || { echo "publish of $c failed (already published?)"; }
+            sleep 20
+          done
+  npm:
+    if: ${{ inputs.what == 'all' || inputs.what == 'npm' }}
+    runs-on: ubuntu-latest
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+      - run: cargo build --release --locked -p rexact-wasm --target wasm32-unknown-unknown
+      - run: cp target/wasm32-unknown-unknown/release/rexact_wasm.wasm npm/rexact/rexact.wasm
+      - working-directory: npm/rexact
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "NPM_TOKEN not set; skipping"; exit 0; fi
+          npm publish --access public
+  pypi:
+    if: ${{ inputs.what == 'all' || inputs.what == 'pypi' }}
+    runs-on: ubuntu-latest
+    env:
+      TWINE_USERNAME: __token__
+      TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - working-directory: python
+        run: |
+          if [ -z "$TWINE_PASSWORD" ]; then echo "PYPI_API_TOKEN not set; skipping"; exit 0; fi
+          python -m pip install build twine
+          python -m build
+          twine upload dist/*

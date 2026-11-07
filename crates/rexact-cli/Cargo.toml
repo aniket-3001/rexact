@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Prove regex equivalence with evidence, find ReDoS, and compare dialects from the command line"
+repository = "https://github.com/aniket-3001/rexact"
+homepage = "https://github.com/aniket-3001/rexact"
+readme = "README.md"
+keywords = ["regex", "equivalence", "redos", "automata", "verification"]
+categories = ["development-tools", "text-processing"]
 
 [lints]
 workspace = true
@@ -13,13 +19,13 @@ name = "rexact"
 path = "src/main.rs"
 
 [dependencies]
-rexact-syntax = { path = "../rexact-syntax" }
-rexact-core = { path = "../rexact-core" }
-rexact-analysis = { path = "../rexact-analysis" }
-rexact-check = { path = "../rexact-check" }
-rexact-engines = { path = "../rexact-engines" }
-rexact-extract = { path = "../rexact-extract" }
-rexact-unicode = { path = "../rexact-unicode" }
+rexact-syntax = { path = "../rexact-syntax", version = "0.2.0" }
+rexact-core = { path = "../rexact-core", version = "0.2.0" }
+rexact-analysis = { path = "../rexact-analysis", version = "0.2.0" }
+rexact-check = { path = "../rexact-check", version = "0.2.0" }
+rexact-engines = { path = "../rexact-engines", version = "0.2.0" }
+rexact-extract = { path = "../rexact-extract", version = "0.2.0" }
+rexact-unicode = { path = "../rexact-unicode", version = "0.2.0" }
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
 rustyline = "14"
@@ -27,4 +33,4 @@ clap_mangen = "0.2"
 serde_json = "1"
 
 [dev-dependencies]
-rexact-check = { path = "../rexact-check" }
+rexact-check = { path = "../rexact-check", version = "0.2.0" }

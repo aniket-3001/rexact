@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "rexact-analysis"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rexact-check",
  "rexact-core",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "rexact-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rexact-analysis",
  "rexact-core",
@@ -306,11 +306,11 @@ dependencies = [
 
 [[package]]
 name = "rexact-check"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rexact-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "clap_complete",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "rexact-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rexact-syntax",
  "rexact-unicode",
@@ -336,26 +336,26 @@ dependencies = [
 
 [[package]]
 name = "rexact-engines"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rexact-extract"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rexact-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rexact-unicode",
 ]
 
 [[package]]
 name = "rexact-unicode"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rexact-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rexact-api",
 ]

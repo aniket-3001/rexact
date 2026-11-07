@@ -4,13 +4,19 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "JSON request/response layer over Rexact analyses, shared by the WebAssembly build"
+repository = "https://github.com/aniket-3001/rexact"
+homepage = "https://github.com/aniket-3001/rexact"
+readme = "README.md"
+keywords = ["regex", "equivalence", "redos", "automata", "verification"]
+categories = ["development-tools", "text-processing"]
 
 [lints]
 workspace = true
 
 [dependencies]
-rexact-syntax = { path = "../rexact-syntax" }
-rexact-core = { path = "../rexact-core" }
-rexact-analysis = { path = "../rexact-analysis" }
-rexact-unicode = { path = "../rexact-unicode" }
+rexact-syntax = { path = "../rexact-syntax", version = "0.2.0" }
+rexact-core = { path = "../rexact-core", version = "0.2.0" }
+rexact-analysis = { path = "../rexact-analysis", version = "0.2.0" }
+rexact-unicode = { path = "../rexact-unicode", version = "0.2.0" }
 serde_json = "1"

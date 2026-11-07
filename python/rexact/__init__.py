@@ -23,7 +23,7 @@ __all__ = [
     "redos", "match_diff", "dialects", "explain", "lint", "scan", "review", "batch",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class RexactError(Exception):

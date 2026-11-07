@@ -4,11 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Derivative-based regex engine for Rexact: symbol classes, lazy DFA, minimisation, per-dialect semantics"
+repository = "https://github.com/aniket-3001/rexact"
+homepage = "https://github.com/aniket-3001/rexact"
+readme = "README.md"
+keywords = ["regex", "equivalence", "redos", "automata", "verification"]
+categories = ["development-tools", "text-processing"]
 
 [lints]
 workspace = true
 
 [dependencies]
-rexact-syntax = { path = "../rexact-syntax" }
-rexact-unicode = { path = "../rexact-unicode" }
+rexact-syntax = { path = "../rexact-syntax", version = "0.2.0" }
+rexact-unicode = { path = "../rexact-unicode", version = "0.2.0" }
 
