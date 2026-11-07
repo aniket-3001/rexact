@@ -118,9 +118,7 @@ fn memory_is_accounted_while_building_an_automaton() {
         Language::compile(&pat, None, Mode::Full, &l)
             .and_then(|mut l| l.minimal().map(|m| m.num_states()))
     };
-    let err = build("[a-c]{40}", 2_000)
-        .err()
-        .expect("2 KB must not be enough");
+    let err = build("[a-c]{40}", 2_000).expect_err("2 KB must not be enough");
     assert_eq!(err.code(), "RX-L003");
     assert_eq!(build("[a-c]{40}", 1 << 30).unwrap(), 42);
     // The charge grows with the number of symbol classes: find the smallest passing budget for a
