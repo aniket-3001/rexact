@@ -277,3 +277,18 @@ test = "generated_docs_match_the_program"
 id = "java-dialect"
 text = "The Java dialect agrees with java.util.regex on every enumerated short string for over 1,300 pattern/flag rows, including line-terminator handling, and rejects what Java rejects."
 test = "java_matching_agrees_with_java_util_regex"
+
+[[claim]]
+id = "match-diff-semantics"
+text = "Leftmost-first and leftmost-longest spans from the reference matcher agree with Go's regexp (default and Longest()) on every string up to length 5 for 16 patterns."
+test = "both_semantics_agree_with_go_on_every_short_string"
+
+[[claim]]
+id = "match-diff-search"
+text = "match-diff finds the shortest differing input, reports a bounded search that finds nothing as not a proof, and reports its input cap."
+test = "search_finds_the_shortest_differing_input"
+
+[[claim]]
+id = "kotlin-extraction"
+text = "Kotlin sources are scanned (Regex(...), Pattern.compile(...), raw strings); string templates are listed as UNRESOLVED."
+test = "kotlin_forms"

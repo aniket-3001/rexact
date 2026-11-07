@@ -226,6 +226,9 @@ struct Machine<'a> {
     steps: u64,
     limit: u64,
     capped: bool,
+    /// Leftmost-longest: keep backtracking at the top-level match and remember the furthest end.
+    longest: bool,
+    best: Option<usize>,
 }
 
 impl Machine<'_> {
@@ -316,6 +319,14 @@ impl Machine<'_> {
                         Some(e) => pos == e,
                         None => !full || pos == self.input.len(),
                     };
+                    if ok
+                        && self.longest
+                        && want_end.is_none()
+                        && std::ptr::eq(code, &self.prog.main[..])
+                    {
+                        self.best = Some(self.best.map_or(pos, |b| b.max(pos)));
+                        return None;
+                    }
                     return if ok { Some(pos) } else { None };
                 }
             }
@@ -332,6 +343,20 @@ pub fn simulate_on_stack(
     mode: SimMode,
     step_limit: u64,
 ) -> SimResult {
+    simulate_with(prog, store, ctxs, input, mode, step_limit, false)
+}
+
+/// Like [`simulate_on_stack`], optionally with leftmost-*longest* semantics (POSIX style):
+/// the leftmost start that matches at all, with the longest end reachable from it.
+pub fn simulate_with(
+    prog: &Program,
+    store: &TermStore,
+    ctxs: &[u32],
+    input: &[u32],
+    mode: SimMode,
+    step_limit: u64,
+    longest: bool,
+) -> SimResult {
     let mut m = Machine {
         prog,
         store,
@@ -340,6 +365,8 @@ pub fn simulate_on_stack(
         steps: 0,
         limit: step_limit,
         capped: false,
+        longest,
+        best: None,
     };
     let starts: Box<dyn Iterator<Item = usize>> = match mode {
         SimMode::Full => Box::new(0..=0),
@@ -347,7 +374,15 @@ pub fn simulate_on_stack(
     };
     for start in starts {
         let mut regs = vec![0; prog.regs];
-        if let Some(end) = m.run(&prog.main, 0, start, &mut regs, None, mode == SimMode::Full) {
+        let first = m.run(&prog.main, 0, start, &mut regs, None, mode == SimMode::Full);
+        if m.capped {
+            return SimResult {
+                matched: None,
+                steps: m.steps,
+                capped: true,
+            };
+        }
+        if let Some(end) = first.or(m.best.take()) {
             return SimResult {
                 matched: Some((start, end)),
                 steps: m.steps,

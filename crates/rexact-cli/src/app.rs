@@ -210,6 +210,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::Batch { .. } => "batch",
         Command::Repl => "repl",
         Command::Gendoc { .. } => "gendoc",
+        Command::MatchDiff { .. } => "match-diff",
     }
 }
 
@@ -500,6 +501,7 @@ fn execute_inner(cli: &Cli) -> Res {
         if matches!(
             cli.command,
             Command::Dialects { .. }
+                | Command::MatchDiff { .. }
                 | Command::Redos { .. }
                 | Command::Review { .. }
                 | Command::Scan { .. }
@@ -660,6 +662,32 @@ fn execute_inner(cli: &Cli) -> Res {
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
         Command::Completions { .. } => Ok(info(c)),
+        Command::MatchDiff {
+            a,
+            b,
+            semantics_a,
+            semantics_b,
+            max_length,
+            max_inputs,
+        } => {
+            let pa = pattern_arg(a, c, Which::A)?;
+            let pb = match b {
+                Some(b) => pattern_arg(b, c, Which::B)?,
+                None => pa.clone(),
+            };
+            crate::more::run_match_diff(
+                &pa,
+                &pb,
+                semantics_a,
+                semantics_b
+                    .as_deref()
+                    .unwrap_or(if b.is_some() { "first" } else { "longest" }),
+                *max_length,
+                *max_inputs,
+                c,
+                &opt,
+            )
+        }
         Command::Batch { .. } | Command::Repl | Command::Gendoc { .. } => Ok(info(c)),
     }
 }

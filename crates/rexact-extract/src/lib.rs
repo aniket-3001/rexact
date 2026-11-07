@@ -28,6 +28,8 @@ pub enum Lang {
     Rust,
     /// Java.
     Java,
+    /// Kotlin (uses `java.util.regex`).
+    Kotlin,
 }
 
 impl Lang {
@@ -39,6 +41,7 @@ impl Lang {
             "go" => Some(Lang::Go),
             "rs" => Some(Lang::Rust),
             "java" => Some(Lang::Java),
+            "kt" | "kts" => Some(Lang::Kotlin),
             _ => None,
         }
     }
@@ -51,6 +54,7 @@ impl Lang {
             "go" => Lang::Go,
             "rs" | "rust" => Lang::Rust,
             "java" => Lang::Java,
+            "kt" | "kotlin" => Lang::Kotlin,
             _ => return None,
         })
     }
@@ -62,7 +66,7 @@ impl Lang {
             Lang::Python => "python",
             Lang::Go => "go",
             Lang::Rust => "rust",
-            Lang::Java => "java",
+            Lang::Java | Lang::Kotlin => "java",
         }
     }
 }
@@ -266,6 +270,7 @@ fn read_quoted(
                 (_, 'r') => out.push('\r'),
                 (_, '0') if lang != Lang::Js => out.push('\0'),
                 (_, '\\') => out.push('\\'),
+                (Lang::Kotlin, '$') => out.push('$'),
                 (_, '"') => out.push('"'),
                 (_, '\'') => out.push('\''),
                 (Lang::Js | Lang::Python | Lang::Rust | Lang::Go, 'x') => {
@@ -427,6 +432,39 @@ fn read_string(cur: &mut Cur<'_>, lang: Lang) -> Option<(String, usize, usize)> 
             }
             None
         }
+        Lang::Kotlin => {
+            let from = cur.i;
+            let saved = (cur.i, cur.line, cur.col);
+            let (text, l, c) = if cur.starts("\"\"\"") {
+                cur.skip(3);
+                pos!();
+                let mut raw_text = String::new();
+                while !cur.starts("\"\"\"") {
+                    raw_text.push(cur.bump()?);
+                }
+                cur.skip(3);
+                (raw_text, line, col)
+            } else if ch == '"' {
+                cur.bump();
+                pos!();
+                let s = read_quoted(cur, '"', lang, false, 0)?;
+                (s, line, col)
+            } else {
+                return None;
+            };
+            // String templates (`$name`, `${...}`) make the pattern dynamic.
+            let src = &cur.c[from..cur.i];
+            let templated = src.windows(2).enumerate().any(|(k, w)| {
+                w[0] == '$'
+                    && (w[1].is_alphabetic() || w[1] == '_' || w[1] == '{')
+                    && !(k > 0 && src[k - 1] == '\\')
+            });
+            if templated {
+                (cur.i, cur.line, cur.col) = saved;
+                return None;
+            }
+            Some((text, l, c))
+        }
         Lang::Java => {
             if cur.starts("\"\"\"") {
                 cur.skip(3);
@@ -576,6 +614,26 @@ fn resolve_arg(
     Ok((parts.concat(), first_pos.0, first_pos.1))
 }
 
+/// Step over a string literal without decoding it (used when it cannot be resolved).
+fn skip_plain_string(cur: &mut Cur<'_>, quote: char) {
+    let triple = cur.starts(&quote.to_string().repeat(3));
+    cur.skip(if triple { 3 } else { 1 });
+    while let Some(c) = cur.peek() {
+        if c == '\\' && !triple {
+            cur.skip(2);
+            continue;
+        }
+        if triple && cur.starts(&quote.to_string().repeat(3)) {
+            cur.skip(3);
+            return;
+        }
+        cur.bump();
+        if !triple && c == quote {
+            return;
+        }
+    }
+}
+
 /// Skip a balanced `(...)`/`[...]`/`{...}` or the rest of a simple argument up to `,` or `)`.
 fn skip_arg(cur: &mut Cur<'_>, lang: Lang) {
     let mut depth = 0i32;
@@ -591,7 +649,7 @@ fn skip_arg(cur: &mut Cur<'_>, lang: Lang) {
             ',' if depth == 0 => return,
             '"' | '\'' | '`' => {
                 if read_string(cur, lang).is_none() {
-                    cur.bump();
+                    skip_plain_string(cur, c);
                 }
                 continue;
             }
@@ -628,12 +686,12 @@ fn flags_from_text(lang: Lang, text: &str) -> String {
                 }
             }
         }
-        Lang::Java => {
+        Lang::Java | Lang::Kotlin => {
             for tok in text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
                 match tok.rsplit('.').next().unwrap_or("") {
-                    "CASE_INSENSITIVE" => add('i'),
+                    "CASE_INSENSITIVE" | "IGNORE_CASE" => add('i'),
                     "MULTILINE" => add('m'),
-                    "DOTALL" => add('s'),
+                    "DOTALL" | "DOT_MATCHES_ALL" => add('s'),
                     "COMMENTS" => add('x'),
                     _ => {}
                 }
@@ -671,6 +729,7 @@ const RUST_CALLS: &[&str] = &[
     "Regex::new(",
     "bytes::Regex::new(",
 ];
+const KOTLIN_CALLS: &[&str] = &["Pattern.compile(", "Regex(", "Pattern.matches("];
 const JAVA_CALLS: &[&str] = &[
     "Pattern.compile(",
     "Pattern.matches(",
@@ -863,6 +922,14 @@ pub fn extract(src: &str, lang: Lang) -> Vec<Item> {
             Lang::Rust => {
                 for c in RUST_CALLS {
                     if rest_starts(c) {
+                        matched = Some((c.trim_end_matches('(').to_string(), c.chars().count()));
+                        break;
+                    }
+                }
+            }
+            Lang::Kotlin => {
+                for c in KOTLIN_CALLS {
+                    if rest_starts(c) && !prev_sig.is_some_and(ident_char) {
                         matched = Some((c.trim_end_matches('(').to_string(), c.chars().count()));
                         break;
                     }

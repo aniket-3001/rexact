@@ -25,6 +25,7 @@ pub mod dialects;
 pub mod display;
 pub mod explain;
 pub mod lint;
+pub mod matchdiff;
 pub mod print;
 pub mod redos;
 pub mod repair;

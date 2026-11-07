@@ -12,3 +12,6 @@ workspace = true
 rexact-syntax = { path = "../rexact-syntax" }
 rexact-core = { path = "../rexact-core" }
 rexact-check = { path = "../rexact-check" }
+
+[dev-dependencies]
+serde_json = "1"

@@ -290,6 +290,7 @@ dependencies = [
  "rexact-check",
  "rexact-core",
  "rexact-syntax",
+ "serde_json",
 ]
 
 [[package]]

@@ -21,3 +21,4 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build -p rexact-wasm --target wasm32-unknown-unknown --release
       - run: cargo test --workspace
+      - run: python -m unittest discover -s python/tests

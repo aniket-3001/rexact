@@ -24,6 +24,7 @@
 | `selftest` | Run the embedded known-answer suite |
 | `batch` | Run many commands from a file (one per line), one JSON result per line |
 | `repl` | Interactive mode with history and completion |
+| `match-diff` | Find an input on which two engine behaviours report different match spans |
 | `completions` | Print a shell completion script (bash, zsh, fish, powershell, elvish) or the man page (man) |
 
 | Option | Meaning |

@@ -788,3 +788,99 @@ pub fn run_redos(text: &str, pat: &Pattern, args: &RedosArgs, c: &Common, opt: &
         json: js,
     })
 }
+
+/// `rexact match-diff A [B]`
+#[allow(clippy::too_many_arguments)]
+pub fn run_match_diff(
+    a: &Pattern,
+    b: &Pattern,
+    sem_a: &str,
+    sem_b: &str,
+    max_len: usize,
+    max_inputs: u64,
+    c: &Common,
+    opt: &Options,
+) -> Res {
+    use rexact_analysis::matchdiff::{match_diff, Semantics};
+    let parse = |s: &str| {
+        Semantics::parse(s).ok_or_else(|| {
+            let mut e = RexactError::new(ErrorCode::C003);
+            e.detail = Some(format!("unknown semantics '{s}'; valid: first, longest"));
+            Failure::from(e)
+        })
+    };
+    let (sa, sb) = (parse(sem_a)?, parse(sem_b)?);
+    let r = match_diff((a, sa), (b, sb), opt, max_len, max_inputs)?;
+    let span = |sp: Option<(usize, usize)>, input: &rexact_analysis::Witness| match sp {
+        None => "no match".to_string(),
+        Some((s, e)) => {
+            let syms: Vec<u32> = input.symbols[s..e].to_vec();
+            format!(
+                "[{s}, {e}) = {}",
+                rexact_analysis::Witness::new(syms, input.alphabet).escaped()
+            )
+        }
+    };
+    let mut out = String::new();
+    let (exit, verdict, result);
+    match &r.found {
+        Some(f) => {
+            out.push_str(
+                "SPANS DIFFER
+",
+            );
+            out.push_str(&format!(
+                "  shortest input found: {}  {}
+",
+                f.input.escaped(),
+                f.input.code_points()
+            ));
+            out.push_str(&format!(
+                "  first behaviour  ({}): {}
+",
+                sa.name(),
+                span(f.a, &f.input)
+            ));
+            out.push_str(&format!(
+                "  second behaviour ({}): {}
+",
+                sb.name(),
+                span(f.b, &f.input)
+            ));
+            exit = 1;
+            verdict = "refuted";
+            result = "SPANS_DIFFER";
+        }
+        None => {
+            out.push_str(
+                "NO DIFFERENCE FOUND
+",
+            );
+            out.push_str(&format!(
+                "  searched {} inputs up to length {} over {} representative symbols{} (bounded search, not a proof)
+",
+                r.examined,
+                r.max_len,
+                r.alphabet_size,
+                if r.capped { "; the input cap stopped it early" } else { "" }
+            ));
+            exit = 2;
+            verdict = "unknown";
+            result = "NO_DIFFERENCE_FOUND";
+        }
+    }
+    out.push_str(&header_pub(r.alphabet, rexact_core::Mode::Search));
+    let mut js = base("match-diff", verdict, result, c);
+    js["evidence"] = match &r.found {
+        Some(f) => json!({"input": witness_json_pub(&f.input),
+            "first": {"semantics": sa.name(), "span": f.a}, "second": {"semantics": sb.name(), "span": f.b}}),
+        None => {
+            json!({"examined": r.examined, "max_length": r.max_len, "alphabet_size": r.alphabet_size, "capped": r.capped})
+        }
+    };
+    Ok(Done {
+        exit,
+        text: out,
+        json: js,
+    })
+}

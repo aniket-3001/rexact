@@ -2,7 +2,9 @@
 //
 // stdin:  {"reqs": [{"p": "<pattern>", "flags": "ims", "strs": ["..."]}]}
 // stdout: per request null (rejected) or an array of 1/0 per string: does the
-// pattern match the WHOLE string. Not part of the product.
+// pattern match the WHOLE string. With "spans": true, per string null or
+// [start,end] (in runes) of the leftmost match, leftmost-longest when "longest".
+// Not part of the product.
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"unicode/utf8"
 )
 
 type req struct {
@@ -18,6 +21,8 @@ type req struct {
 	Flags string   `json:"flags"`
 	Strs  []string `json:"strs"`
 	Charset bool `json:"charset"`
+	Spans   bool `json:"spans"`
+	Longest bool `json:"longest"`
 }
 
 func main() {
@@ -44,9 +49,26 @@ func main() {
 		if len(r.Strs) > 0 || r.Charset {
 			src = prefix + `\A(?:` + r.P + `)\z`
 		}
+		if r.Spans {
+			src = prefix + r.P
+		}
 		re, err := regexp.Compile(src)
 		if err != nil {
 			out = append(out, nil)
+			continue
+		}
+		if r.Spans {
+			if r.Longest {
+				re.Longest()
+			}
+			sp := make([]interface{}, len(r.Strs))
+			for i, s := range r.Strs {
+				loc := re.FindStringIndex(s)
+				if loc != nil {
+					sp[i] = [2]int{utf8.RuneCountInString(s[:loc[0]]), utf8.RuneCountInString(s[:loc[1]])}
+				}
+			}
+			out = append(out, sp)
 			continue
 		}
 		if r.Charset {

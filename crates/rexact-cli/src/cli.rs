@@ -241,6 +241,30 @@ pub enum Command {
     },
     /// Interactive mode with history and completion.
     Repl,
+    /// Find an input on which two engine behaviours report different match spans.
+    #[command(
+        name = "match-diff",
+        after_help = "Examples:
+  rexact match-diff 'a|ab'                     # leftmost-first vs leftmost-longest
+  rexact match-diff 'a|ab' 'ab|a'              # two patterns, both leftmost-first"
+    )]
+    MatchDiff {
+        a: String,
+        /// Second pattern (default: the first, compared under the other semantics).
+        b: Option<String>,
+        /// Semantics of the first behaviour: first or longest.
+        #[arg(long, default_value = "first")]
+        semantics_a: String,
+        /// Semantics of the second behaviour (default: longest when B is omitted, else first).
+        #[arg(long)]
+        semantics_b: Option<String>,
+        /// Longest input searched.
+        #[arg(long, default_value_t = 7)]
+        max_length: usize,
+        /// Most inputs examined.
+        #[arg(long, default_value_t = 200_000)]
+        max_inputs: u64,
+    },
     /// Print documentation generated from the program's own data (errors, matrix, commands).
     #[command(hide = true)]
     Gendoc {
