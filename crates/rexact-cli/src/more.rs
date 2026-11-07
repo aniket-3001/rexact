@@ -549,6 +549,15 @@ pub fn run_redos(text: &str, pat: &Pattern, args: &RedosArgs, c: &Common, opt: &
                 rexact_engines::Engine::Node => ("backtracking-ecma", Dialect::Ecma),
                 rexact_engines::Engine::Python => ("backtracking-python", Dialect::Python),
                 rexact_engines::Engine::Pcre2 => ("backtracking-pcre2", Dialect::Pcre2),
+                rexact_engines::Engine::Java => {
+                    // Measured, not modelled: the JDK memoises nested group loops, so the naive
+                    // backtracking prediction does not apply (see docs/09).
+                    out.push_str(&format!(
+                        "  java ({version}): not part of the prediction models; JDK 9+ memoises nested group loops, so run `rexact redos` results do not predict its time
+"
+                    ));
+                    continue;
+                }
                 rexact_engines::Engine::Go | rexact_engines::Engine::Rust => {
                     // Linear-time engines: run the worst attack found for any model and show it stays flat.
                     let name = engine.name();

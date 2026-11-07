@@ -13,3 +13,4 @@ npm/rexact/rexact.wasm
 fuzz/target/
 fuzz/corpus/
 fuzz/artifacts/
+oracle/java-oracle/*.class

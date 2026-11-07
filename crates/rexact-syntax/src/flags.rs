@@ -73,6 +73,7 @@ impl Flags {
             Dialect::Go => "i m s (U accepted and ignored)",
             Dialect::Rust => "i m s u x a (a = ASCII mode, like (?-u))",
             Dialect::Pcre2 => "i m s u x",
+            Dialect::Java => "i m s u x (u = UNICODE_CASE and UNICODE_CHARACTER_CLASS)",
         }
     }
 
@@ -103,7 +104,7 @@ impl Flags {
                 Dialect::Python => matches!(c, 'i' | 'm' | 's' | 'x' | 'a'),
                 Dialect::Go => matches!(c, 'i' | 'm' | 's'),
                 Dialect::Rust => matches!(c, 'i' | 'm' | 's' | 'u' | 'x' | 'a'),
-                Dialect::Pcre2 => matches!(c, 'i' | 'm' | 's' | 'u' | 'x'),
+                Dialect::Pcre2 | Dialect::Java => matches!(c, 'i' | 'm' | 's' | 'u' | 'x'),
             };
             if allowed {
                 f.set(c);

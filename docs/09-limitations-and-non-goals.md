@@ -17,6 +17,8 @@
 | Large counted repetition | Expanded up to a limit | `RX-L004` |
 | Very large automata | Exploration is bounded | `RX-L001`, verdict `UNKNOWN` |
 | ReDoS prediction | A model of each engine's behaviour; engines apply their own optimisations that can change real behaviour | Predicted figures are labelled, `--verify` measures |
+| Java dialect | Patterns are read as Unicode code points (strings with lone surrogates are outside the model); nested character classes (`[a[bc]]`), `&&` intersection, `{...}` and `(?P` are rejected; the `u` flag stands for `UNICODE_CASE` plus `UNICODE_CHARACTER_CLASS` | `RX-U007`, `RX-P00x` |
+| Java ReDoS | The JDK (9 and later) memoises nested group loops, so classic patterns such as `(a+)+$` do not blow up there; the prediction models do not include Java | `redos --verify` prints a note |
 | Engine versions | Behaviour of reference engines changes between versions | Versions are recorded in every measurement |
 | Extraction | Patterns assembled at run time cannot be resolved | Listed as `UNRESOLVED` |
 | Unicode | Results are for the pinned Unicode version | Version shown in every result |

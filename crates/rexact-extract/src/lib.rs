@@ -62,7 +62,7 @@ impl Lang {
             Lang::Python => "python",
             Lang::Go => "go",
             Lang::Rust => "rust",
-            Lang::Java => "pcre2", // closest supported dialect; differences are possible
+            Lang::Java => "java",
         }
     }
 }

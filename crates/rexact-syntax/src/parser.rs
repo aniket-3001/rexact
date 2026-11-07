@@ -91,6 +91,20 @@ impl Pattern {
                 notes: out.notes,
             });
         }
+        if dialect == Dialect::Java {
+            // Java strings are UTF-16: the pattern is read as characters, whatever the flags.
+            crate::java::check(&chars).map_err(fail)?;
+            let out = crate::parser_pcre::parse(&chars, flags, limits).map_err(fail)?;
+            return Ok(Pattern {
+                source: source.to_string(),
+                dialect,
+                flags: out.flags,
+                ast: out.ast,
+                group_count: out.groups,
+                group_names: out.names,
+                notes: Vec::new(),
+            });
+        }
         if dialect == Dialect::Pcre2 {
             // Without `u` PCRE2 works on bytes: parse the UTF-8 bytes of the text.
             let byte_chars: Vec<char>;

@@ -99,7 +99,7 @@ impl Lower<'_> {
             // Rust with Unicode mode off folds ASCII letters only.
             Dialect::Rust if !f.u => CaseModel::PythonAscii,
             // PCRE2 outside UTF mode folds with the C-locale tables: ASCII only.
-            Dialect::Pcre2 if !f.u => CaseModel::PythonAscii,
+            Dialect::Pcre2 | Dialect::Java if !f.u => CaseModel::PythonAscii,
             _ => CaseModel::SimpleFold,
         }
     }
@@ -112,12 +112,8 @@ impl Lower<'_> {
                 let u = self.store.universe().clone();
                 let set = if f.s {
                     u
-                } else if self.dialect == Dialect::Ecma {
-                    u.difference(&CharSet::from_ranges([
-                        (10, 10),
-                        (13, 13),
-                        (0x2028, 0x2029),
-                    ]))
+                } else if matches!(self.dialect, Dialect::Ecma | Dialect::Java) {
+                    u.difference(&self.line_set())
                 } else {
                     u.difference(&CharSet::single(10))
                 };
@@ -176,7 +172,10 @@ impl Lower<'_> {
 
     /// Characters that act as line terminators for `^` / `$` in multiline mode.
     fn line_set(&self) -> CharSet {
-        if self.dialect == Dialect::Ecma {
+        if self.dialect == Dialect::Java {
+            // Java line terminators: LF, CR, U+0085, U+2028, U+2029 (and the pair CR LF).
+            CharSet::from_ranges([(10, 10), (13, 13), (0x85, 0x85), (0x2028, 0x2029)])
+        } else if self.dialect == Dialect::Ecma {
             CharSet::from_ranges([(10, 10), (13, 13), (0x2028, 0x2029)])
         } else {
             CharSet::single(10)
@@ -194,7 +193,16 @@ impl Lower<'_> {
     /// `$` outside multiline mode in Python and PCRE2: the end, or just before
     /// a final newline, that is a lookahead for an optional newline and then the end.
     fn dollar_before_final_newline(&mut self, n: &Node) -> Result<TermId, RexactError> {
-        let nl = self.store.class(&CharSet::single(10));
+        let nl = if self.dialect == Dialect::Java {
+            // A final terminator: the pair CR LF or any single terminator.
+            let any = self.store.class(&self.line_set());
+            let cr = self.store.class(&CharSet::single(13));
+            let lf = self.store.class(&CharSet::single(10));
+            let pair = self.store.concat_all(&[cr, lf]);
+            self.store.union(&[pair, any])
+        } else {
+            self.store.class(&CharSet::single(10))
+        };
         let opt_nl = self.store.opt(nl);
         let end = self
             .store
@@ -210,7 +218,10 @@ impl Lower<'_> {
             s.fit(s.shorthand(Shorthand::Word, f), n)
         };
         let line = self.line_set();
-        let multiline_dollar_like = matches!(self.dialect, Dialect::Python | Dialect::Pcre2);
+        let multiline_dollar_like = matches!(
+            self.dialect,
+            Dialect::Python | Dialect::Pcre2 | Dialect::Java
+        );
         let t = match a {
             Assertion::TextStart => self
                 .store
@@ -229,7 +240,15 @@ impl Lower<'_> {
                     .store
                     .assertion(AssertKind::LineStart, None, Some(&line))
                     .ok_or_else(|| aux(self))?;
-                if self.dialect == Dialect::Pcre2 {
+                if self.dialect == Dialect::Java {
+                    // Java: never at the very end of the input, not even on empty input.
+                    let end = self
+                        .store
+                        .assertion(AssertKind::TextEnd, None, None)
+                        .ok_or_else(|| aux(self))?;
+                    let not_end = self.store.not(end);
+                    self.store.inter(&[ls, not_end])
+                } else if self.dialect == Dialect::Pcre2 {
                     // PCRE2: not after a newline that ends the subject.
                     let start = self
                         .store
@@ -343,7 +362,7 @@ impl Lower<'_> {
         match self.dialect {
             Dialect::Python => !f.a,
             Dialect::Rust => f.u,
-            Dialect::Pcre2 => f.u,
+            Dialect::Pcre2 | Dialect::Java => f.u,
             Dialect::Ecma | Dialect::Go => false,
         }
     }

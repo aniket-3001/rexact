@@ -78,7 +78,7 @@ pub struct DialectReport {
 
 /// The readings considered, each with the flag letters that are valid for the dialect.
 pub fn readings(extra: &str) -> Vec<Reading> {
-    let base: [(&str, Dialect, &str); 9] = [
+    let base: [(&str, Dialect, &str); 11] = [
         ("ecma", Dialect::Ecma, ""),
         ("ecma+u", Dialect::Ecma, "u"),
         ("python", Dialect::Python, ""),
@@ -88,6 +88,8 @@ pub fn readings(extra: &str) -> Vec<Reading> {
         ("rust+a", Dialect::Rust, "a"),
         ("pcre2", Dialect::Pcre2, ""),
         ("pcre2+u", Dialect::Pcre2, "u"),
+        ("java", Dialect::Java, ""),
+        ("java+u", Dialect::Java, "u"),
     ];
     base.iter()
         .map(|&(label, dialect, own)| {

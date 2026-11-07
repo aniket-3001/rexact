@@ -15,7 +15,7 @@ pub struct Cli {
 /// Options shared by all commands (they may appear before or after the command).
 #[derive(Args, Debug, Clone)]
 pub struct Common {
-    /// Dialect for all patterns: ecma, python, go, rust, pcre2.
+    /// Dialect for all patterns: ecma, python, go, rust, pcre2, java.
     #[arg(short = 'd', long, global = true, default_value = "ecma")]
     pub dialect: String,
     /// Dialect of the first pattern (overrides --dialect).

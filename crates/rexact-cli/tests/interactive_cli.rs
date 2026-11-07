@@ -110,7 +110,7 @@ fn cross_check_agrees_on_real_engines_and_lists_unavailable_ones() {
 
 #[test]
 fn cross_check_covers_every_dialect_against_its_engine() {
-    for d in ["ecma", "python", "go", "rust", "pcre2"] {
+    for d in ["ecma", "python", "go", "rust", "pcre2", "java"] {
         let (_, out, _) = run(&["-d", d, "equiv", "[a-c]+", "[a-d]+", "--cross-check"], "");
         assert!(
             out.contains("cross-check:") && !out.contains("DIVERGES"),

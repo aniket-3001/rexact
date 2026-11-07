@@ -28,7 +28,7 @@
 
 | Option | Meaning |
 |---|---|
-| `--dialect` | Dialect for all patterns: ecma, python, go, rust, pcre2 |
+| `--dialect` | Dialect for all patterns: ecma, python, go, rust, pcre2, java |
 | `--dialect-a` | Dialect of the first pattern (overrides --dialect) |
 | `--dialect-b` | Dialect of the second pattern (overrides --dialect) |
 | `--flags` | Flag letters for all patterns, e.g. `i`, `ms`, `u`, `a` |

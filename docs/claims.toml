@@ -272,3 +272,8 @@ test = "tampering_is_rejected"
 id = "docs-generated-from-data"
 text = "The error catalogue, syntax matrix and command reference in docs/generated are produced by the program from its own tables and checked for drift."
 test = "generated_docs_match_the_program"
+
+[[claim]]
+id = "java-dialect"
+text = "The Java dialect agrees with java.util.regex on every enumerated short string for over 1,300 pattern/flag rows, including line-terminator handling, and rejects what Java rejects."
+test = "java_matching_agrees_with_java_util_regex"

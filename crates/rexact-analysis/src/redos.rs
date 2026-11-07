@@ -1019,6 +1019,10 @@ pub fn fit_times(samples: &[(usize, u64)], timed_out: bool) -> Class {
         .copied()
         .filter(|&(_, us)| us >= 1000)
         .collect();
+    // Nothing took long enough to matter: no blow-up was observed over the tested sizes.
+    if !timed_out && samples.len() >= 3 && samples.iter().all(|&(_, us)| us < 20_000) {
+        return Class::Linear;
+    }
     if usable.len() < 3 {
         return if timed_out {
             Class::Unknown("timed out before enough measurable points".into())

@@ -7,6 +7,7 @@ pub mod ast;
 pub mod dialect;
 pub mod error;
 pub mod flags;
+mod java;
 pub mod locate;
 pub mod matrix;
 pub mod parser;

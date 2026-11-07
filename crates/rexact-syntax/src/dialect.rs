@@ -16,6 +16,8 @@ pub enum Dialect {
     Rust,
     /// PCRE2.
     Pcre2,
+    /// Java `java.util.regex` (not a column of the support matrix; see docs/13 notes).
+    Java,
 }
 
 impl Dialect {
@@ -36,6 +38,7 @@ impl Dialect {
             Dialect::Go => "go",
             Dialect::Rust => "rust",
             Dialect::Pcre2 => "pcre2",
+            Dialect::Java => "java",
         }
     }
 
@@ -43,9 +46,14 @@ impl Dialect {
     pub fn from_name(s: &str) -> Result<Dialect, RexactError> {
         Dialect::ALL
             .into_iter()
+            .chain([Dialect::Java])
             .find(|d| d.name() == s)
             .ok_or_else(|| {
-                let valid: Vec<&str> = Dialect::ALL.iter().map(|d| d.name()).collect();
+                let valid: Vec<&str> = Dialect::ALL
+                    .iter()
+                    .chain([Dialect::Java].iter())
+                    .map(|d| d.name())
+                    .collect();
                 let mut e = RexactError::new(ErrorCode::P002);
                 e.detail = Some(format!("'{s}'; valid dialects: {}", valid.join(", ")));
                 e

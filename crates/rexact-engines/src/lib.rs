@@ -26,15 +26,18 @@ pub enum Engine {
     Rust,
     /// The PCRE2 C library, via the same Rust helper.
     Pcre2,
+    /// Java `java.util.regex`, via `oracle/java-oracle/Oracle.class` run by the installed JVM.
+    Java,
 }
 
 /// Every engine, in report order.
-pub const ALL: [Engine; 5] = [
+pub const ALL: [Engine; 6] = [
     Engine::Node,
     Engine::Python,
     Engine::Go,
     Engine::Rust,
     Engine::Pcre2,
+    Engine::Java,
 ];
 
 impl Engine {
@@ -46,6 +49,7 @@ impl Engine {
             Engine::Go => "go",
             Engine::Rust => "rust",
             Engine::Pcre2 => "pcre2",
+            Engine::Java => "java",
         }
     }
     /// The engine that implements a dialect name (`ecma`, `python`, ...).
@@ -57,17 +61,22 @@ impl Engine {
     }
     /// True for engines that backtrack (and so can be made to blow up).
     pub const fn backtracks(self) -> bool {
+        // Java is excluded: the JDK memoises nested group loops (see docs/09).
         matches!(self, Engine::Node | Engine::Python | Engine::Pcre2)
     }
     fn program(self) -> &'static str {
         match self {
             Engine::Node => "node",
             Engine::Python => "python",
+            Engine::Java => "java",
             _ => "",
         }
     }
     fn is_helper(self) -> bool {
-        matches!(self, Engine::Go | Engine::Rust | Engine::Pcre2)
+        matches!(
+            self,
+            Engine::Go | Engine::Rust | Engine::Pcre2 | Engine::Java
+        )
     }
 }
 
@@ -118,12 +127,18 @@ fn exe_name(base: &str) -> String {
 /// Locate a helper program: `$REXACT_HELPER_DIR`, then `oracle/...` in the
 /// working directory, the executable's directory, or any of their parents.
 fn helper(kind: &str) -> Option<std::path::PathBuf> {
-    let rel: [&str; 2] = if kind == "go" {
+    let rel: [&str; 2] = if kind == "java" {
+        ["java-oracle", "Oracle.class"]
+    } else if kind == "go" {
         ["go-oracle", "go-oracle"]
     } else {
         ["rust-oracle/target/release", "rexact-rust-oracle"]
     };
-    let file = exe_name(rel[1]);
+    let file = if kind == "java" {
+        rel[1].to_string()
+    } else {
+        exe_name(rel[1])
+    };
     let mut roots: Vec<std::path::PathBuf> = Vec::new();
     if let Some(d) = std::env::var_os("REXACT_HELPER_DIR") {
         let d = std::path::PathBuf::from(d);
@@ -157,6 +172,18 @@ fn base_command(e: Engine) -> Command {
 /// Version string of an installed engine, or `None` when it cannot be run.
 pub fn version(e: Engine) -> Option<String> {
     match e {
+        Engine::Java => {
+            helper("java")?;
+            let out = base_command(e)
+                .arg("-version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .output()
+                .ok()?;
+            let t = String::from_utf8_lossy(&out.stderr).to_string();
+            Some(t.lines().next().unwrap_or("java").trim().to_string())
+        }
         Engine::Go => {
             helper("go")?;
             Some("Go regexp (helper program)".into())
@@ -391,6 +418,48 @@ pub fn match_many(
             .filter(|x| !x.is_empty())
             .map(|x| x == "true")
             .collect();
+        count_check(e, matched.len(), inputs.len(), &out)?;
+        return Ok(Batch::Done { matched, seconds });
+    }
+    if e == Engine::Java {
+        let class = helper("java").ok_or("java helper class not found")?;
+        let hex = |t: &str| {
+            t.chars()
+                .map(|c| format!("{:X}", c as u32))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let line = format!(
+            "{}	{}	{}
+",
+            flags,
+            hex(&helper_pattern(pattern, search)),
+            inputs
+                .iter()
+                .map(|i| i
+                    .iter()
+                    .map(|c| format!("{c:X}"))
+                    .collect::<Vec<_>>()
+                    .join(" "))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let mut c = base_command(e);
+        c.arg("-cp")
+            .arg(class.parent().unwrap_or(std::path::Path::new(".")))
+            .arg("Oracle");
+        let start = Instant::now();
+        let Some(out) = run_child(c, &line, timeout)? else {
+            return Ok(Batch::TimedOut);
+        };
+        let _ = start;
+        let t = out.trim();
+        if t == "-" {
+            return Ok(Batch::Rejected);
+        }
+        let (bits, secs) = t.split_once('\t').unwrap_or((t, "0"));
+        let seconds = secs.trim().parse::<f64>().unwrap_or(0.0);
+        let matched: Vec<bool> = bits.chars().map(|c| c == '1').collect();
         count_check(e, matched.len(), inputs.len(), &out)?;
         return Ok(Batch::Done { matched, seconds });
     }
