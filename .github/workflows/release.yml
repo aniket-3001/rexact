@@ -18,7 +18,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo build --release --locked -p rexact-cli
       - run: cargo build --release --locked -p rexact-wasm --target wasm32-unknown-unknown
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - uses: actions/setup-java@v4
