@@ -45,7 +45,7 @@ jobs:
           cp target/release/${{ matrix.exe }} dist/rexact-${{ matrix.name }}${{ matrix.exe == 'rexact.exe' && '.exe' || '' }}
           cp target/wasm32-unknown-unknown/release/rexact_wasm.wasm dist/rexact-${{ matrix.name }}.wasm
           cd dist && (sha256sum * 2>/dev/null || shasum -a 256 *) > SHA256SUMS-${{ matrix.name }}.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.name }}
           path: dist/*
