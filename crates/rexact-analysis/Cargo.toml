@@ -21,3 +21,4 @@ rexact-check = { path = "../rexact-check", version = "0.2.0" }
 
 [dev-dependencies]
 serde_json = "1"
+rexact-engines = { path = "../rexact-engines", version = "0.2.0" }

@@ -1,0 +1,24 @@
+{
+  "name": "rexact-vscode",
+  "displayName": "Rexact",
+  "description": "Flags regular expressions with catastrophic backtracking, using the rexact command-line program",
+  "version": "0.2.0",
+  "publisher": "aniket-3001",
+  "license": "MIT OR Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/aniket-3001/rexact.git", "directory": "vscode" },
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Linters"],
+  "activationEvents": ["onLanguage:javascript", "onLanguage:typescript", "onLanguage:python", "onLanguage:go", "onLanguage:rust", "onLanguage:java", "onLanguage:kotlin"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [{ "command": "rexact.scanFile", "title": "Rexact: Scan this file for risky regular expressions" }],
+    "configuration": {
+      "title": "Rexact",
+      "properties": {
+        "rexact.path": { "type": "string", "default": "rexact", "description": "Path of the rexact executable." },
+        "rexact.scanOnSave": { "type": "boolean", "default": true, "description": "Scan a file when it is saved." },
+        "rexact.policy": { "type": "string", "default": "", "description": "Optional rexact.toml policy file." }
+      }
+    }
+  }
+}

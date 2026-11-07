@@ -292,3 +292,13 @@ test = "search_finds_the_shortest_differing_input"
 id = "kotlin-extraction"
 text = "Kotlin sources are scanned (Regex(...), Pattern.compile(...), raw strings); string templates are listed as UNRESOLVED."
 test = "kotlin_forms"
+
+[[claim]]
+id = "differential-fuzz"
+text = "Random pattern pairs are decided by Rexact and every verdict is confirmed by Node on all strings up to length 6 (equivalent pairs) or on the counterexample (non-equivalent pairs)."
+test = "random_pairs_agree_with_node"
+
+[[claim]]
+id = "suggested-fixes"
+text = "scan and review attach a proven, strictly better rewrite to risky patterns."
+test = "ac30_new_risk_with_attack_and_sarif_location"

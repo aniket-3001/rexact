@@ -627,6 +627,30 @@ fn analyse(f: &Found, lang: Lang, policy: &Policy, c: &Common, opt: &Options) ->
     }
 }
 
+/// A proven, strictly better rewrite of a risky pattern, as one line of text (FR-D09).
+fn suggest_fix(a: &Analysed, opt: &Options) -> Option<String> {
+    let p = a.pattern.as_ref()?;
+    if a.report.is_none() || matches!(a.class, Class::Linear | Class::Unknown(_)) {
+        return None;
+    }
+    let o = Options {
+        mode: a.mode,
+        ..opt.clone()
+    };
+    let r = rexact_analysis::repair::repair(p, &o).ok()?;
+    let best = r.repairs.first()?;
+    Some(format!(
+        "suggested fix: /{}/ \u{2014} proven equivalent, class {}{}",
+        best.text,
+        best.class.label(),
+        if best.changes_captures {
+            " (capture groups change)"
+        } else {
+            ""
+        }
+    ))
+}
+
 fn attack_text(a: &Attack, alphabet: Alphabet) -> String {
     let w = |v: &[u32]| Witness::new(v.to_vec(), alphabet).escaped();
     format!(
@@ -997,6 +1021,10 @@ fn risk_row(path: &str, f: &Found, a: &Analysed, policy: &Policy, opt: &Options)
             props["span"] = json!([s + 1, e]);
             detail.push(format!("vulnerable part: columns {}\u{2013}{}", s + 1, e));
         }
+        if let Some(fix) = suggest_fix(a, opt) {
+            props["suggested_fix"] = Value::String(fix.clone());
+            detail.push(fix);
+        }
     } else if let Class::Unknown(why) = &a.class {
         detail.push(format!("not decided: {why}"));
     }
@@ -1365,6 +1393,11 @@ pub fn run_review(
                 ab.class.label(),
                 ah.class.label()
             ));
+            if risk_up {
+                if let Some(fix) = suggest_fix(&ah, &opt) {
+                    detail.push(fix);
+                }
+            }
             if semantic != "EQUIVALENT" {
                 detail.push(format!("meaning: {semantic}"));
             }
@@ -1421,6 +1454,12 @@ pub fn run_review(
                     props["attack"] = Value::String(t.clone());
                     detail.push(format!("attack: {t} (predicted)"));
                 }
+            }
+        }
+        if risky {
+            if let Some(fix) = suggest_fix(&ah, &opt) {
+                props["suggested_fix"] = Value::String(fix.clone());
+                detail.push(fix);
             }
         }
         let class = if risky { "NEW_RISK" } else { "ADDED" };

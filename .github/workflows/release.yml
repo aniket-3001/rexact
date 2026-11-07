@@ -18,9 +18,30 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: cargo build --release --locked -p rexact-cli
       - run: cargo build --release --locked -p rexact-wasm --target wasm32-unknown-unknown
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build reference-engine helpers
+        shell: bash
+        run: |
+          cargo build --release --locked --manifest-path oracle/rust-oracle/Cargo.toml || cargo build --release --manifest-path oracle/rust-oracle/Cargo.toml
+          (cd oracle/go-oracle && go build -o go-oracle${{ matrix.exe == 'rexact.exe' && '.exe' || '' }} main.go)
+          (cd oracle/java-oracle && javac -encoding UTF-8 Oracle.java)
+          mkdir -p helpers/oracle/rust-oracle/target/release helpers/oracle/go-oracle helpers/oracle/java-oracle
+          cp oracle/rust-oracle/target/release/rexact-rust-oracle* helpers/oracle/rust-oracle/target/release/ 2>/dev/null || true
+          rm -f helpers/oracle/rust-oracle/target/release/*.d helpers/oracle/rust-oracle/target/release/*.pdb
+          cp oracle/go-oracle/go-oracle* helpers/oracle/go-oracle/
+          rm -f helpers/oracle/go-oracle/main.go
+          cp oracle/java-oracle/Oracle.class helpers/oracle/java-oracle/
+          cp docs/HELPERS.md helpers/README.md
       - shell: bash
         run: |
           mkdir dist
+          (cd helpers && tar czf ../dist/rexact-helpers-${{ matrix.name }}.tar.gz .)
           cp target/release/${{ matrix.exe }} dist/rexact-${{ matrix.name }}${{ matrix.exe == 'rexact.exe' && '.exe' || '' }}
           cp target/wasm32-unknown-unknown/release/rexact_wasm.wasm dist/rexact-${{ matrix.name }}.wasm
           cd dist && (sha256sum * 2>/dev/null || shasum -a 256 *) > SHA256SUMS-${{ matrix.name }}.txt

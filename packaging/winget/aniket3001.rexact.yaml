@@ -1,0 +1,15 @@
+PackageIdentifier: aniket3001.rexact
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: aniket-3001
+PackageName: Rexact
+License: MIT OR Apache-2.0
+ShortDescription: Prove regex equivalence with evidence, find ReDoS, compare dialects
+Installers:
+  - Architecture: x64
+    InstallerType: portable
+    InstallerUrl: https://github.com/aniket-3001/rexact/releases/download/v0.2.0/rexact-windows-x86_64.exe
+    InstallerSha256: 65EFD24C4E37DB1AAF3E5962B71D322ECB2C303AB5380C59208F81D4C3EB62A3
+    Commands: [rexact]
+ManifestType: singleton
+ManifestVersion: 1.6.0

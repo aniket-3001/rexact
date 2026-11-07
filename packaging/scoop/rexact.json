@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "description": "Prove regex equivalence with evidence, find ReDoS, compare dialects",
+  "homepage": "https://github.com/aniket-3001/rexact",
+  "license": "MIT OR Apache-2.0",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/aniket-3001/rexact/releases/download/v0.2.0/rexact-windows-x86_64.exe#/rexact.exe",
+      "hash": "65efd24c4e37db1aaf3e5962b71d322ecb2c303ab5380c59208f81d4c3eb62a3"
+    }
+  },
+  "bin": "rexact.exe",
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/aniket-3001/rexact/releases/download/v$version/rexact-windows-x86_64.exe#/rexact.exe"
+      }
+    }
+  }
+}

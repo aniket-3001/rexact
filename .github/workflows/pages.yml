@@ -1,0 +1,36 @@
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "crates/**", "Cargo.lock", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo build --release --locked -p rexact-wasm --target wasm32-unknown-unknown
+      - run: |
+          mkdir site
+          cp web/index.html web/app.js web/worker.js site/
+          cp target/wasm32-unknown-unknown/release/rexact_wasm.wasm site/rexact.wasm
+      - uses: actions/configure-pages@v5
+        continue-on-error: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

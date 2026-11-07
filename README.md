@@ -11,6 +11,43 @@ Rexact answers four questions that developers ask about regular expressions ever
 
 Every verdict is one of three values: **proven**, **refuted with evidence**, or **unknown with a stated reason**. Rexact never guesses.
 
+## Try it
+**In the browser (nothing leaves your machine):** https://aniket-3001.github.io/rexact/
+
+**Install**
+```
+cargo install rexact-cli            # the `rexact` program
+npm install rexact-regex            # WebAssembly build for Node
+pip install rexact                  # Python bindings (needs the binary on PATH)
+```
+Prebuilt binaries, WebAssembly modules, checksums and a bundle with the reference-engine helpers are on the
+[releases page](https://github.com/aniket-3001/rexact/releases). More ways (Homebrew, Scoop, winget): [docs/INSTALL.md](docs/INSTALL.md).
+
+**Examples**
+```
+$ rexact equiv '(ab|a)(c|bc)' 'a(bc|c)'
+NOT EQUIVALENT
+  shortest counterexample: "abbc"  U+0061 U+0062 U+0062 U+0063
+  accepted by: first pattern only
+  independent matcher: confirmed
+
+$ rexact equiv '(a|b)*' '(a*b*)*' --cert proof.json && rexact check-cert proof.json
+EQUIVALENT
+VALID
+
+$ rexact redos '(a+)+$' --verify
+EXPONENTIAL (backtracking-ecma, backtracking-python, backtracking-pcre2)
+  attack: prefix "" + pump "a" x n + suffix "b"
+  repair: a+$  proven equivalent; class POLYNOMIAL(2)
+
+$ rexact dialects '\d+'            # how each dialect reads the same text
+$ rexact match-diff 'a|ab'         # leftmost-first vs leftmost-longest differ on "ab"
+$ rexact review main HEAD          # classify regex changes in a pull request
+$ rexact scan src/ --format sarif  # find risky patterns in a source tree
+```
+Dialects: `ecma`, `python`, `go`, `rust`, `pcre2`, `java`. Every command takes `--format json`; exit codes are in
+[docs/06-interfaces.md](docs/06-interfaces.md). Current state and known gaps: [docs/STATUS.md](docs/STATUS.md).
+
 ## Who it is for
 - Engineers refactoring or reviewing regular expressions.
 - Security and platform engineers hunting for denial-of-service patterns.
