@@ -1,17 +1,19 @@
 # Implementation status
 
-Verified by `scripts/gate.ps1` (fmt, clippy, Unicode drift, claims, independence, 231 tests) and CI on Linux, macOS and Windows.
+Verified by `scripts/gate.ps1` (fmt, clippy, Unicode drift, claims, independence, 241 tests) and CI on Linux, macOS and Windows.
 
 ## Done and tested
-- Parsers for ECMAScript, Python, Go, Rust, PCRE2 (differentially tested against the real engines).
-- Equivalence, comparison, subset/disjoint/empty/universal, witnesses, diff, simplify, dialect divergence, explain, trace, automaton export, lint, certificates checked by the independent `rexact-check`.
-- ReDoS: classification, attack synthesis, simulator validated against engines, real-engine timing (Node, Python), budgets, proven repairs.
-- `scan` and `review` (JS/TS, Python, Go, Rust, Java), policy file, SARIF/Markdown/JSON, git revisions.
-- WebAssembly build with native/wasm byte parity, npm wrapper, offline playground (checked in headless Chrome, zero external requests), completions and man page, GitHub Action, pre-commit hook, release workflow.
+- Parsers for ECMAScript, Python, Go, Rust, PCRE2, differentially tested against the real engines.
+- equiv, compare, subset/disjoint/empty/universal, witness, diff, simplify, dialects, explain, trace, automaton (dot/mermaid/svg/json), lint, redos (with repair), review, scan, batch, repl, check-cert, selftest, info, completions and man page.
+- `--cross-check` against Node, Python, Go, Rust regex and PCRE2 (Go/Rust/PCRE2 via helper programs built from `oracle/`); `redos --verify` times all backtracking engines and shows the linear ones staying flat.
+- Policy file including `max_input_length`; SARIF, Markdown, JSON, NDJSON output; GitHub Action, pre-commit hook, release workflow.
+- WebAssembly build with native/wasm byte parity; npm package; offline playground with Equivalence, ReDoS, Compare, Dialects, Automaton, Explain & trace and Gallery panes. `scripts/a11y_check.js` checks the browser accessibility tree, keyboard-only operation, focus rings and zero third-party requests in headless Chrome.
+- Coverage (cargo-llvm-cov, workspace): about 92% lines. Benchmarks: `crates/rexact-analysis/tests/bench.rs`.
+- Fuzzing: four cargo-fuzz targets (`fuzz/`), run on Linux by `.github/workflows/fuzz.yml` (a 2-minute run per target passed). They cannot link on this Windows machine (no ASAN runtime).
+- Mutation testing (cargo-mutants) of `rexact-check`: first run 141 caught / 158 missed; after adding fixture and tamper tests 203 caught / 109 missed / 6 timeouts / 34 unviable (partial run, 352 of 376 mutants). Remaining misses are mostly parser-position arithmetic in the checker.
 
-## Known gaps (not done)
-- `--cross-check`, `batch`, `repl` commands; `max_input_length` policy option; DOT/Mermaid/SVG are limited to what `automaton` already emits.
-- Java is analysed as PCRE2 (approximation). Reference-engine timing needs Node/Python installed; Go/Rust/PCRE2 timing is not implemented.
-- Playground lacks the automaton graph, dialect and explain/trace panes; accessibility was checked by construction (roles, focus styles, keyboard tabs), not with a screen reader.
-- Equivalence of very large counted repetitions can return UNKNOWN (RX-L003) when the certificate would be too big to check independently.
-- Not done: mutation-testing campaign, coverage report, benchmarks, cargo-fuzz targets (a seeded random test exists), npm publish, crates.io publish, release tags (the release workflow has never run successfully).
+## Known gaps
+- Mutation testing covers only `rexact-check`; many checker mutants are still missed.
+- Syntax matrix and error catalogue are cross-checked against the docs by tests, not generated from the data; the command reference is generated (man page, completions).
+- Java is analysed as PCRE2 (approximation). Go/Rust/PCRE2 timing includes process start-up, which is subtracted.
+- Not published: npm and crates.io (no credentials on this machine); no release tag has been pushed, so the release workflow has never run.

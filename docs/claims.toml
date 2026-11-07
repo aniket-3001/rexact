@@ -257,3 +257,13 @@ test = "cross_check_covers_every_dialect_against_its_engine"
 id = "policy-input-length"
 text = "max_input_length in the policy relaxes bounded polynomial risk but never exponential risk beyond the step budget."
 test = "bounded_input_length_relaxes_polynomial_but_not_exponential"
+
+[[claim]]
+id = "checker-context-fixtures"
+text = "The independent checker verifies stored real certificates with anchors, word boundaries and lookaround, and rejects tampered copies."
+test = "tampering_is_rejected"
+
+[[claim]]
+id = "checker-context-fixtures"
+text = "The independent checker verifies stored real certificates with anchors, word boundaries and lookaround, and rejects tampered copies."
+test = "tampering_is_rejected"
