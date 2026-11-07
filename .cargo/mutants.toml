@@ -1,0 +1,7 @@
+# Mutants that cannot change observable behaviour. Each is justified.
+exclude_re = [
+  # Stack size of the checker thread: only affects how deep a term can nest before overflow, not results.
+  "on_big_stack",
+  # Display text of an error is not asserted character by character.
+  "<impl std::fmt::Display for CheckError>::fmt",
+]

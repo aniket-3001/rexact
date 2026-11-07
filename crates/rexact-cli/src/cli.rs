@@ -241,6 +241,12 @@ pub enum Command {
     },
     /// Interactive mode with history and completion.
     Repl,
+    /// Print documentation generated from the program's own data (errors, matrix, commands).
+    #[command(hide = true)]
+    Gendoc {
+        /// errors, matrix or commands.
+        what: String,
+    },
     /// Print a shell completion script (bash, zsh, fish, powershell, elvish) or the man page (man).
     Completions {
         /// Shell name, or `man`.

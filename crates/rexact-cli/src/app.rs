@@ -209,6 +209,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::Completions { .. } => "completions",
         Command::Batch { .. } => "batch",
         Command::Repl => "repl",
+        Command::Gendoc { .. } => "gendoc",
     }
 }
 
@@ -659,7 +660,7 @@ fn execute_inner(cli: &Cli) -> Res {
         Command::Info => Ok(info(c)),
         Command::Selftest => crate::selftest::run(c),
         Command::Completions { .. } => Ok(info(c)),
-        Command::Batch { .. } | Command::Repl => Ok(info(c)),
+        Command::Batch { .. } | Command::Repl | Command::Gendoc { .. } => Ok(info(c)),
     }
 }
 
