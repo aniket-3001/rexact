@@ -45,7 +45,6 @@ fn operators() {
     assert!(check_witness("(& [61-62] [62-63])", &[0x62]).unwrap());
     assert!(check_witness("(| e [61])", &[]).unwrap());
     assert!(check_witness("(| [61] [62] [63])", &[0x63]).unwrap());
-    assert!(check_witness("(. [61] [62] [63])", &[0x61, 0x62, 0x63]).is_err() || true);
 }
 
 #[test]
@@ -73,14 +72,15 @@ fn counterexample_reports_each_side() {
 fn json_string_escapes_and_whitespace() {
     let text = c2();
     check_certificate(&text).unwrap();
-    let t = text.replace("[61]", r"[61]");
-    check_certificate(&t).unwrap();
+    let t = text.replace("[61]", "\\u005b6\\u0031\\u005d");
+    // The minimal parser deliberately rejects \u escapes: certificates never contain them.
+    assert!(check_certificate(&t).is_err());
     let t = text.replace("[61]", r"\x5b61]");
     assert!(check_certificate(&t).is_err());
     let t = text.replace("\"format\"", r#""for\/mat""#);
     assert!(check_certificate(&t).is_err());
-    let t = text.replace("\"format\"", r#""format""#);
-    check_certificate(&t).unwrap();
+    let t = text.replace("[61]", "[6\\\"1]");
+    assert!(check_certificate(&t).is_err());
     let spaced = text.replace(',', " ,\n\t").replace(':', " : ");
     check_certificate(&spaced).unwrap();
     assert!(check_certificate(&format!("{text} x")).is_err());

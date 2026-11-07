@@ -267,3 +267,8 @@ test = "tampering_is_rejected"
 id = "checker-context-fixtures"
 text = "The independent checker verifies stored real certificates with anchors, word boundaries and lookaround, and rejects tampered copies."
 test = "tampering_is_rejected"
+
+[[claim]]
+id = "docs-generated-from-data"
+text = "The error catalogue, syntax matrix and command reference in docs/generated are produced by the program from its own tables and checked for drift."
+test = "generated_docs_match_the_program"
